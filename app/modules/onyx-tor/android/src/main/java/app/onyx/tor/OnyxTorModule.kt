@@ -54,6 +54,14 @@ class OnyxTorModule : Module() {
       n.invalidateCard()
     }
 
+    /**
+     * Chave (hex, 32 bytes) do banco local cifrado com SQLCipher. Gerada uma vez e
+     * guardada cifrada pelo Android Keystore. Não depende da identidade.
+     */
+    Function("databaseKey") {
+      requireNode().databaseKey()
+    }
+
     AsyncFunction("myCard") {
       requireNode().myCard()
     }

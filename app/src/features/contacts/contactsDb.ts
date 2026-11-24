@@ -1,4 +1,4 @@
-import * as SQLite from 'expo-sqlite';
+import { secureDb } from '../storage/secureDb';
 
 /**
  * Contatos conhecidos (Fase 1: adicionados por QR/cartão; Fase 3: via @username).
@@ -23,45 +23,6 @@ export type Contact = {
   updatedAt: number;
 };
 
-let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
-
-const MIGRATIONS: string[] = [
-  // v1
-  `CREATE TABLE IF NOT EXISTS contacts (
-     root TEXT PRIMARY KEY NOT NULL,
-     name TEXT NOT NULL,
-     onion TEXT NOT NULL,
-     device TEXT NOT NULL,
-     card TEXT NOT NULL,
-     added_at INTEGER NOT NULL,
-     updated_at INTEGER NOT NULL
-   );`,
-  // v2
-  `ALTER TABLE contacts ADD COLUMN status TEXT NOT NULL DEFAULT 'accepted';`,
-];
-
-function db() {
-  if (!dbPromise) {
-    dbPromise = (async () => {
-      const d = await SQLite.openDatabaseAsync('onyx.db');
-      await d.execAsync('PRAGMA journal_mode = WAL;');
-      const row = await d.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-      let version = row?.user_version ?? 0;
-      // Bancos criados no build anterior já têm a tabela v1 sem user_version.
-      if (version === 0) {
-        const t = await d.getFirstAsync<{ n: number }>("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name='contacts'");
-        if (t?.n) version = 1;
-      }
-      for (let v = version; v < MIGRATIONS.length; v++) {
-        await d.execAsync(MIGRATIONS[v]);
-        await d.execAsync(`PRAGMA user_version = ${v + 1}`);
-      }
-      return d;
-    })();
-  }
-  return dbPromise;
-}
-
 type Row = {
   root: string;
   name: string;
@@ -85,14 +46,14 @@ const fromRow = (r: Row): Contact => ({
 });
 
 export async function listContacts(): Promise<Contact[]> {
-  const rows = await (await db()).getAllAsync<Row>('SELECT * FROM contacts ORDER BY name COLLATE NOCASE');
+  const rows = await (await secureDb()).getAllAsync<Row>('SELECT * FROM contacts ORDER BY name COLLATE NOCASE');
   return rows.map(fromRow);
 }
 
 /** Insere ou atualiza (mesma raiz = mesma pessoa; onion/device/nome/status podem mudar). */
 export async function upsertContact(c: Omit<Contact, 'addedAt' | 'updatedAt'>): Promise<void> {
   const now = Date.now();
-  await (await db()).runAsync(
+  await (await secureDb()).runAsync(
     `INSERT INTO contacts (root, name, onion, device, card, status, added_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(root) DO UPDATE SET name = excluded.name, onion = excluded.onion,
@@ -102,13 +63,24 @@ export async function upsertContact(c: Omit<Contact, 'addedAt' | 'updatedAt'>): 
 }
 
 export async function setContactStatus(root: string, status: ContactStatus): Promise<void> {
-  await (await db()).runAsync('UPDATE contacts SET status = ?, updated_at = ? WHERE root = ?', status, Date.now(), root);
+  await (await secureDb()).runAsync('UPDATE contacts SET status = ?, updated_at = ? WHERE root = ?', status, Date.now(), root);
 }
 
+/** Apaga o contato E o histórico com ele. */
 export async function deleteContact(root: string): Promise<void> {
-  await (await db()).runAsync('DELETE FROM contacts WHERE root = ?', root);
+  const db = await secureDb();
+  // withTransactionAsync (mesma conexão, com a chave do SQLCipher) — ver secureDb.ts.
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM messages WHERE peer_root = ?', root);
+    await db.runAsync('DELETE FROM contacts WHERE root = ?', root);
+  });
 }
 
+/** Usado ao apagar a identidade: some com contatos e mensagens. */
 export async function clearContacts(): Promise<void> {
-  await (await db()).runAsync('DELETE FROM contacts');
+  const db = await secureDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM messages');
+    await db.runAsync('DELETE FROM contacts');
+  });
 }

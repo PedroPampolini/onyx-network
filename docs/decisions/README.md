@@ -16,6 +16,7 @@ Status possíveis: `proposta`, `aceita`, `substituída por NNNN`.
 | [0009](0009-recuperacao-e-dispositivos.md) | Frase de recuperação e múltiplos dispositivos | aceita |
 | [0010](0010-design-system-obsidian.md) | Design system "Obsidian", escuro por padrão | aceita |
 | [0011](0011-identidade-fase-1.md) | Chaves, cartão de identidade e handshake autenticado (Fase 1) | aceita |
+| [0012](0012-historico-cifrado.md) | Histórico local cifrado com SQLCipher | aceita |
 
 Respostas às "decisões em aberto" da [especificação](../../especificacao_rede_social_descentralizada_tor.md#9-decisões-ainda-em-aberto)
 estão distribuídas nesses ADRs.

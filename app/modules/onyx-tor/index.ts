@@ -64,6 +64,8 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   setName(name: string): Promise<void>;
   wipeIdentity(): Promise<void>;
   myCard(): Promise<string>;
+  /** Chave hex do banco SQLCipher (gerada e guardada no Keystore). */
+  databaseKey(): string;
   parseCard(text: string): Promise<VerifiedCard>;
   // nó
   getState(): NodeState;

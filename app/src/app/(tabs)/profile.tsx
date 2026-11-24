@@ -22,6 +22,7 @@ import {
 } from '../../design-system';
 import { contactsStore } from '../../features/contacts/useContacts';
 import { identityStore, useIdentity } from '../../features/identity/identityStore';
+import { nodeStore } from '../../features/node/nodeStore';
 
 const THEME_OPTIONS: { key: ThemePreference; label: string; icon: IconName }[] = [
   { key: 'dark', label: 'Escuro', icon: 'moon' },
@@ -46,7 +47,8 @@ export default function ProfileScreen() {
           text: 'Apagar',
           style: 'destructive',
           onPress: async () => {
-            await contactsStore.clear();
+            await contactsStore.clear(); // apaga contatos E histórico
+            nodeStore.resetHistory();
             await identityStore.wipe();
           },
         },

@@ -1,35 +1,35 @@
 import { OnyxTor, type NodeState, type PeerEvent } from '../../../modules/onyx-tor';
-import type { DeliveryState } from '../../design-system';
 import { contactsStore } from '../contacts/useContacts';
+import {
+  deleteMessage,
+  insertMessage,
+  loadRecent,
+  markSeen,
+  updateMessageState,
+  type ChatMessage,
+} from '../messages/messagesDb';
+
+export type { ChatMessage };
 
 /**
  * Store único do nó, fora da árvore React: sobrevive à navegação.
- * Conversas indexadas pela chave RAIZ do contato.
- *
- * Fase 1: mensagens só em memória — somem ao fechar o app (persistência: Fase 2).
+ * Conversas indexadas pela chave RAIZ do contato e persistidas no banco cifrado
+ * (SQLCipher) — o estado em memória é um espelho para a UI.
  */
-export type ChatMessage = {
-  id: string;
-  direction: 'in' | 'out';
-  text: string;
-  at: number;
-  state?: DeliveryState;
-  rttMs?: number;
-  error?: string;
-};
-
 export type LogLine = { at: number; line: string };
 
 export type NodeSnapshot = {
   available: boolean;
   state: NodeState;
-  /** root -> mensagens */
+  /** root -> mensagens (as mais recentes carregadas do banco + novas) */
   chats: Record<string, ChatMessage[]>;
   /** root -> último estado de conexão */
   peers: Record<string, PeerEvent>;
   /** root -> não lidas */
   unread: Record<string, number>;
   log: LogLine[];
+  /** Histórico já carregado do banco. */
+  historyLoaded: boolean;
 };
 
 const MAX_LOG = 300;
@@ -41,6 +41,7 @@ let snapshot: NodeSnapshot = {
   peers: {},
   unread: {},
   log: [],
+  historyLoaded: false,
 };
 
 const listeners = new Set<() => void>();
@@ -60,12 +61,46 @@ function updateMessages(root: string, fn: (ms: ChatMessage[]) => ChatMessage[]) 
   set((s) => ({ chats: { ...s.chats, [root]: fn(s.chats[root] ?? []) } }));
 }
 
+/** Aplica um patch na mensagem em memória e no banco. */
+function patchMessage(root: string, id: string, patch: Partial<ChatMessage>) {
+  updateMessages(root, (ms) => ms.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  if (patch.state) {
+    updateMessageState(id, patch.state, { rttMs: patch.rttMs, error: patch.error }).catch((e) =>
+      pushLog(`erro ao gravar estado: ${String(e)}`),
+    );
+  }
+}
+
+const persistError = (e: unknown) => pushLog(`erro ao gravar mensagem: ${String(e)}`);
+
 let initialized = false;
+let historyPromise: Promise<void> | null = null;
+
+function loadHistory() {
+  historyPromise ??= loadRecent()
+    .then(({ chats, unread }) => {
+      // Mescla com o que chegou enquanto o banco abria (evento antes do load).
+      set((s) => {
+        const merged: Record<string, ChatMessage[]> = { ...chats };
+        for (const [root, ms] of Object.entries(s.chats)) {
+          const known = new Set((merged[root] ?? []).map((m) => m.id));
+          merged[root] = [...(merged[root] ?? []), ...ms.filter((m) => !known.has(m.id))];
+        }
+        return { chats: merged, unread: { ...unread, ...s.unread }, historyLoaded: true };
+      });
+    })
+    .catch((e) => {
+      historyPromise = null;
+      pushLog(`erro ao abrir histórico: ${String(e)}`);
+    });
+  return historyPromise;
+}
 
 /** Assina os eventos nativos uma única vez, durante toda a vida do app. */
 function init() {
   if (initialized || !OnyxTor) return;
   initialized = true;
+  loadHistory();
 
   OnyxTor.addListener('onStatus', (state) => {
     set({ state });
@@ -95,15 +130,23 @@ function init() {
       pushLog(`mensagem de contato bloqueado ignorada (${m.name || m.root.slice(0, 8)})`);
       return;
     }
-    updateMessages(m.root, (ms) => [...ms, { id: m.id, direction: 'in', text: m.text, at: m.receivedAt }]);
-    if (openChat !== m.root) set((s) => ({ unread: { ...s.unread, [m.root]: (s.unread[m.root] ?? 0) + 1 } }));
+    const msg: ChatMessage = { id: m.id, direction: 'in', text: m.text, at: m.receivedAt };
+    const seen = openChat === m.root;
+    let isNew = true;
+    try {
+      isNew = await insertMessage(m.root, msg, seen);
+    } catch (e) {
+      persistError(e);
+    }
+    if (!isNew) return; // duplicata (reenvio após reinício)
+    updateMessages(m.root, (ms) => (ms.some((x) => x.id === m.id) ? ms : [...ms, msg]));
+    if (!seen) set((s) => ({ unread: { ...s.unread, [m.root]: (s.unread[m.root] ?? 0) + 1 } }));
   });
   OnyxTor.addListener('onDelivery', (d) => {
-    updateMessages(d.root, (ms) => ms.map((m) => (m.id === d.id ? { ...m, state: 'delivered', rttMs: d.rttMs } : m)));
+    patchMessage(d.root, d.id, { state: 'delivered', rttMs: d.rttMs, error: undefined });
   });
   OnyxTor.addListener('onSendFailed', (f) => {
-    const ids = new Set(f.ids);
-    updateMessages(f.root, (ms) => ms.map((m) => (ids.has(m.id) ? { ...m, state: 'failed', error: f.reason } : m)));
+    for (const id of f.ids) patchMessage(f.root, id, { state: 'failed', error: f.reason });
   });
 }
 
@@ -145,22 +188,35 @@ export const nodeStore = {
     if (!OnyxTor || !body) return;
     try {
       const id = await OnyxTor.send(root, onion, body);
-      updateMessages(root, (ms) => [...ms, { id, direction: 'out', text: body, at: Date.now(), state: 'sending' }]);
+      const msg: ChatMessage = { id, direction: 'out', text: body, at: Date.now(), state: 'sending' };
+      updateMessages(root, (ms) => [...ms, msg]);
+      insertMessage(root, msg, true).catch(persistError);
     } catch (e) {
       pushLog(`erro ao enviar: ${String(e)}`);
     }
   },
 
-  /** Reenvia uma mensagem que falhou (gera novo id). */
+  /** Reenvia uma mensagem que falhou (gera novo id; a antiga é removida). */
   async retry(root: string, onion: string, messageId: string) {
     const msg = snapshot.chats[root]?.find((m) => m.id === messageId);
     if (!msg) return;
     updateMessages(root, (ms) => ms.filter((m) => m.id !== messageId));
+    deleteMessage(messageId).catch(persistError);
     await nodeStore.send(root, onion, msg.text);
   },
 
   setOpenChat(root: string | null) {
     openChat = root;
-    if (root && snapshot.unread[root]) set((s) => ({ unread: { ...s.unread, [root]: 0 } }));
+    if (root && snapshot.unread[root]) {
+      set((s) => ({ unread: { ...s.unread, [root]: 0 } }));
+    }
+    if (root) markSeen(root).catch(() => {});
+  },
+
+  /** Esquece o histórico em memória (após apagar identidade/contatos). */
+  resetHistory() {
+    historyPromise = null;
+    set({ chats: {}, unread: {}, historyLoaded: false });
+    loadHistory();
   },
 };

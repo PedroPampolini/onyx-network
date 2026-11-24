@@ -121,6 +121,12 @@ internal class OnyxNode(
     "torVersion" to TorService.VERSION_NAME,
   )
 
+  fun databaseKey(): String = synchronized(vault) {
+    vault.get(VAULT_DB_KEY) ?: app.onyx.tor.identity.Crypto.randomBytes(32)
+      .joinToString("") { "%02x".format(it) }
+      .also { vault.put(VAULT_DB_KEY, it) }
+  }
+
   /** Ao trocar nome/identidade, o cartão precisa ser reemitido. */
   fun invalidateCard() {
     cachedCard = null
@@ -243,5 +249,6 @@ internal class OnyxNode(
 
   private companion object {
     const val VAULT_ONION_KEY = "onion_service_key"
+    const val VAULT_DB_KEY = "database_key_v1"
   }
 }
