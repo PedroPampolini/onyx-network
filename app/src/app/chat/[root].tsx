@@ -1,0 +1,144 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
+
+import { fingerprint } from '../../../modules/onyx-tor';
+import { Avatar, Button, Card, IconButton, Input, MessageBubble, Screen, SystemNotice, Text, space, useTheme } from '../../design-system';
+import { contactsStore, useContacts } from '../../features/contacts/useContacts';
+import { nodeStore } from '../../features/node/nodeStore';
+import { useOnyxNode } from '../../features/node/useOnyxNode';
+
+const PEER_COPY: Record<string, string> = {
+  connecting: 'conectando via Tor…',
+  retrying: 'conexão falhou, tentando de novo…',
+  open: 'conectado · identidade verificada',
+  closed: 'desconectado',
+  failed: 'inalcançável agora',
+};
+
+export default function ChatScreen() {
+  const { color } = useTheme();
+  const { root: rawRoot } = useLocalSearchParams<{ root: string }>();
+  const root = rawRoot ?? '';
+  useContacts(); // re-renderiza se o contato mudar (ex.: novo .onion)
+  const contact = contactsStore.byRoot(root);
+  const node = useOnyxNode();
+  const [draft, setDraft] = useState('');
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const messages = node.chats[root] ?? [];
+  const peer = node.peers[root];
+  const ready = node.state.status === 'ready';
+
+  useEffect(() => {
+    nodeStore.setOpenChat(root);
+    return () => nodeStore.setOpenChat(null);
+  }, [root]);
+
+  // Aquecimento: abre a sessão autenticada ao entrar na conversa.
+  useEffect(() => {
+    if (ready && contact) nodeStore.warmUp(contact.root, contact.onion);
+  }, [ready, contact]);
+
+  if (!contact) {
+    return (
+      <Screen>
+        <Text tone="secondary">Contato não encontrado.</Text>
+      </Screen>
+    );
+  }
+
+  const send = () => {
+    if (!draft.trim()) return;
+    // Responder a um pedido = aceitar a conversa.
+    if (contact.status === 'request') contactsStore.setStatus(contact.root, 'accepted').catch(() => {});
+    nodeStore.send(contact.root, contact.onion, draft);
+    setDraft('');
+  };
+
+  const status = !ready ? `nó ${node.state.status}` : peer ? PEER_COPY[peer.state] : 'toque para conectar';
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: color.background }} behavior="padding">
+      <Screen
+        scroll={false}
+        header={
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3], padding: space[4], borderBottomWidth: 1, borderBottomColor: color.border }}>
+            <IconButton icon="back" accessibilityLabel="Voltar" onPress={() => router.back()} />
+            <Avatar name={contact.name} online={peer?.state === 'open'} />
+            <View style={{ flex: 1 }}>
+              <Text variant="bodyStrong" numberOfLines={1}>
+                {contact.name}
+              </Text>
+              <Text variant="caption" tone="muted" numberOfLines={1}>
+                {status}
+              </Text>
+            </View>
+          </View>
+        }
+        footer={
+          <View style={{ flexDirection: 'row', gap: space[2], padding: 14, borderTopWidth: 1, borderTopColor: color.border }}>
+            <Input
+              accessibilityLabel="Mensagem"
+              placeholder={ready ? 'Mensagem' : 'Aguardando o nó…'}
+              value={draft}
+              onChangeText={setDraft}
+              editable={ready}
+              onSubmitEditing={send}
+              returnKeyType="send"
+            />
+            <IconButton icon="send" variant="solid" size={48} accessibilityLabel="Enviar" onPress={send} disabled={!ready || !draft.trim()} />
+          </View>
+        }>
+        <ScrollView
+          ref={scroll}
+          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+          contentContainerStyle={{ padding: space[4], gap: space[3] }}>
+          <SystemNotice icon="shield" text={`Identidade ${fingerprint(contact.root)}`} />
+          <SystemNotice icon="lock" text="Transporte cifrado pelo Tor · E2EE chega na Fase 2" />
+          {contact.status === 'request' ? (
+            <Card>
+              <Text variant="bodyStrong">{contact.name} quer conversar com você</Text>
+              <Text variant="caption" tone="secondary">
+                A identidade foi verificada, mas essa pessoa não está nos seus contatos. Confira a impressão digital acima
+                com ela antes de aceitar.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: space[2] }}>
+                <Button label="Aceitar" style={{ flex: 1 }} onPress={() => contactsStore.setStatus(contact.root, 'accepted')} />
+                <Button
+                  label="Bloquear"
+                  variant="secondary"
+                  style={{ flex: 1 }}
+                  onPress={async () => {
+                    await contactsStore.setStatus(contact.root, 'blocked');
+                    router.back();
+                  }}
+                />
+              </View>
+            </Card>
+          ) : null}
+          {messages.map((m) => (
+            <Pressable
+              key={m.id}
+              disabled={m.state !== 'failed'}
+              accessibilityHint={m.state === 'failed' ? 'Toque para reenviar' : undefined}
+              onPress={() => nodeStore.retry(contact.root, contact.onion, m.id)}>
+              <MessageBubble
+                direction={m.direction}
+                text={m.text}
+                time={new Date(m.at).toLocaleTimeString().slice(0, 5)}
+                state={m.state}
+                meta={
+                  m.state === 'failed'
+                    ? 'toque para reenviar'
+                    : m.rttMs != null
+                      ? `${(m.rttMs / 1000).toFixed(1)} s`
+                      : undefined
+                }
+              />
+            </Pressable>
+          ))}
+        </ScrollView>
+      </Screen>
+    </KeyboardAvoidingView>
+  );
+}

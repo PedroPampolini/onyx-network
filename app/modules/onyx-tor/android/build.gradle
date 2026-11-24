@@ -1,0 +1,45 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.onyx'
+version = '0.1.0'
+
+android {
+  namespace "app.onyx.tor"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation 'androidx.core:core-ktx:1.17.0'
+
+  // Tor daemon (C tor) empacotado pelo Guardian Project, publicado no Maven Central.
+  // 0.4.8.x: bytecode Java 21 e sem exigência de compileSdk 37.x (a série 0.4.9.x exige
+  // compileSdk 37 minor >= 1). Ver docs/decisions/0002-tor-embutido.md.
+  // Traz junto jtorctl (TorControlConnection) e localbroadcastmanager.
+  implementation 'info.guardianproject:tor-android:0.4.8.22'
+
+  // Servidor WebSocket local (atrás do Onion Service).
+  implementation 'org.java-websocket:Java-WebSocket:1.6.0'
+
+  // Cliente WebSocket via proxy SOCKS do Tor.
+  implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
+  // Ed25519 (RFC 8032). O Android só expõe Ed25519 nativamente a partir da API 33.
+  implementation 'org.bouncycastle:bcprov-jdk18on:1.80'
+
+  testImplementation 'junit:junit:4.13.2'
+  // org.json real para testes JVM (o android.jar só tem stubs).
+  testImplementation 'org.json:json:20240303'
+}
+
+android {
+  testOptions {
+    unitTests.returnDefaultValues = true
+  }
+}

@@ -1,0 +1,21 @@
+# Registro de decisões arquiteturais (ADRs)
+
+Cada arquivo registra **uma** decisão: contexto, decisão, alternativas e consequências.
+Status possíveis: `proposta`, `aceita`, `substituída por NNNN`.
+
+| # | Decisão | Status |
+|---|---|---|
+| [0001](0001-plataforma-e-stack.md) | Android primeiro · Expo/React Native + núcleo nativo Kotlin | aceita |
+| [0002](0002-tor-embutido.md) | Tor embutido (tor-android) e Onion Service com chave persistente | aceita |
+| [0003](0003-identidade-e-usernames.md) | Identidade por chave, usernames globais e imutáveis via cartório + log de transparência | aceita |
+| [0004](0004-supernode-opcional.md) | Supernó opcional em TypeScript, hospedado em VPS (não Lambda) | aceita |
+| [0005](0005-criptografia-e-licenca.md) | E2EE com libsignal · licença AGPL-3.0 | aceita |
+| [0006](0006-mensagens-offline.md) | Mailboxes escolhidas pelo destinatário · estados de entrega | aceita |
+| [0007](0007-participacao-como-no.md) | Participação como nó: opcional com reciprocidade · segundo plano | aceita |
+| [0008](0008-rede-social.md) | Seguidores, feed, contas públicas/privadas | aceita |
+| [0009](0009-recuperacao-e-dispositivos.md) | Frase de recuperação e múltiplos dispositivos | aceita |
+| [0010](0010-design-system-obsidian.md) | Design system "Obsidian", escuro por padrão | aceita |
+| [0011](0011-identidade-fase-1.md) | Chaves, cartão de identidade e handshake autenticado (Fase 1) | aceita |
+
+Respostas às "decisões em aberto" da [especificação](../../especificacao_rede_social_descentralizada_tor.md#9-decisões-ainda-em-aberto)
+estão distribuídas nesses ADRs.

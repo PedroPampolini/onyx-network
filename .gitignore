@@ -1,0 +1,7 @@
+# Artefatos de build do módulo nativo local
+app/modules/*/android/build/
+app/modules/*/android/.gradle/
+app/modules/*/android/.cxx/
+.gradle/
+*.log
+.DS_Store

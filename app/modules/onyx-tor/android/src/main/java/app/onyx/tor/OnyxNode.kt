@@ -1,0 +1,247 @@
+package app.onyx.tor
+
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.ServiceConnection
+import android.os.IBinder
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import app.onyx.tor.identity.IdentityCard
+import app.onyx.tor.identity.IdentityStore
+import net.freehaven.tor.control.TorControlCommands
+import net.freehaven.tor.control.TorControlConnection
+import org.torproject.jni.TorService
+import java.net.ServerSocket
+import java.util.concurrent.Executors
+
+/**
+ * Orquestra: identidade -> Tor (TorService) -> servidor local -> Onion Service -> sessões autenticadas.
+ *
+ * Estados expostos ao JS:
+ *   off -> starting (Tor conectando) -> publishing (onion + bootstrap até 100%) -> ready
+ *   stopping / error
+ *
+ * O nó vive enquanto o processo do app estiver vivo (serviço "bound").
+ * Foreground Service: ver docs/decisions/0007.
+ */
+internal class OnyxNode(
+  private val context: Context,
+  private val emit: (event: String, body: Map<String, Any?>) -> Unit
+) : PeerEvents, LocalIdentity {
+
+  private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "onyx-node") }
+  private val vault = KeyVault(context)
+  val identity = IdentityStore(context, vault)
+
+  @Volatile private var status = "off"
+  @Volatile private var detail: String? = null
+  @Volatile private var onion: String? = null
+  @Volatile private var socksPort = 0
+  @Volatile private var startedAt = 0L
+  @Volatile private var cachedCard: IdentityCard? = null
+
+  private var torService: TorService? = null
+  private var server: PeerServer? = null
+  @Volatile private var hub: PeerHub? = null
+  private var bound = false
+
+  private val connection = object : ServiceConnection {
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+      torService = (binder as TorService.LocalBinder).service
+      log("TorService conectado; aguardando bootstrap")
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+      torService = null
+      setStatus("error", "TorService desconectado")
+    }
+  }
+
+  private val statusReceiver = object : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+      val torStatus = intent.getStringExtra(TorService.EXTRA_STATUS) ?: return
+      log("tor: $torStatus")
+      when (torStatus) {
+        TorService.STATUS_STARTING -> setStatus("starting", "conectando à rede Tor")
+        TorService.STATUS_ON -> worker.execute { publishOnion() }
+        TorService.STATUS_STOPPING -> setStatus("stopping", null)
+        TorService.STATUS_OFF -> if (status != "off") setStatus("off", null)
+      }
+    }
+  }
+
+  fun start() {
+    check(identity.exists()) { "crie ou restaure uma identidade antes de iniciar o nó" }
+    if (bound) return
+    startedAt = System.currentTimeMillis()
+    setStatus("starting", "iniciando Tor")
+    LocalBroadcastManager.getInstance(context)
+      .registerReceiver(statusReceiver, IntentFilter(TorService.ACTION_STATUS))
+    bound = context.bindService(Intent(context, TorService::class.java), connection, Context.BIND_AUTO_CREATE)
+    if (!bound) setStatus("error", "não foi possível iniciar o TorService")
+  }
+
+  fun stop() {
+    worker.execute {
+      hub?.closeAll(); hub = null
+      try { server?.stop(1000) } catch (_: Exception) {}
+      server = null
+      onion = null
+      cachedCard = null
+    }
+    if (bound) {
+      try { LocalBroadcastManager.getInstance(context).unregisterReceiver(statusReceiver) } catch (_: Exception) {}
+      try { context.unbindService(connection) } catch (_: Exception) {}
+      bound = false
+    }
+    torService = null
+    setStatus("off", null)
+  }
+
+  fun connect(root: String, onionInput: String) {
+    val peerOnion = Wire.normalizeOnion(onionInput) ?: throw IllegalArgumentException("endereço .onion v3 inválido")
+    requireHub().connect(root, peerOnion)
+  }
+
+  fun send(root: String, onionInput: String, text: String): String {
+    val peerOnion = Wire.normalizeOnion(onionInput) ?: throw IllegalArgumentException("endereço .onion v3 inválido")
+    return requireHub().send(root, peerOnion, text)
+  }
+
+  /** Cartão assinado deste aparelho (exige o nó pronto, pois inclui o .onion). */
+  fun myCard(): String = card().encode()
+
+  fun snapshot(): Map<String, Any?> = mapOf(
+    "status" to status,
+    "detail" to detail,
+    "onion" to onion,
+    "socksPort" to socksPort,
+    "torVersion" to TorService.VERSION_NAME,
+  )
+
+  /** Ao trocar nome/identidade, o cartão precisa ser reemitido. */
+  fun invalidateCard() {
+    cachedCard = null
+  }
+
+  private fun requireHub(): PeerHub = hub ?: throw IllegalStateException("nó ainda não está pronto")
+
+  // ------------------------------------------------------- LocalIdentity
+
+  override fun card(): IdentityCard {
+    cachedCard?.let { return it }
+    val myOnion = onion ?: throw IllegalStateException("nó ainda não publicou o .onion")
+    return identity.issueCard(myOnion).also { cachedCard = it }
+  }
+
+  override fun signWithDevice(message: ByteArray): String = identity.signWithDevice(message)
+
+  // ------------------------------------------------------------ publicação
+
+  /** Executa no worker: sobe o servidor local, publica o Onion Service e espera o bootstrap. */
+  private fun publishOnion() {
+    if (onion != null) { setStatus("ready", null); return }
+    val tor = torService
+    val control = tor?.torControlConnection
+    if (tor == null || control == null) {
+      setStatus("error", "controle do Tor indisponível"); return
+    }
+    try {
+      setStatus("publishing", "publicando serviço onion")
+      socksPort = tor.socksPort
+
+      val localPort = ServerSocket(0).use { it.localPort }
+      server = PeerServer(localPort, { hub }, this).also { it.start() }
+
+      // Chave persistente => o .onion é o mesmo entre execuções.
+      val savedKey = vault.get(VAULT_ONION_KEY)
+      val result = control.addOnion(savedKey ?: "NEW:ED25519-V3", mapOf(80 to "127.0.0.1:$localPort"))
+      result[TorControlCommands.HS_PRIVKEY]?.let { vault.put(VAULT_ONION_KEY, it) }
+      val address = result[TorControlCommands.HS_ADDRESS] ?: throw IllegalStateException("tor não retornou endereço")
+
+      onion = address
+      hub = PeerHub(socksPort, this, this)
+      watchTorEvents(control)
+      // TorService sinaliza ON no primeiro circuito, antes do bootstrap terminar.
+      // Conectar a .onion com bootstrap incompleto pode demorar muito; esperamos os 100%.
+      waitForBootstrap(control)
+      val secs = (System.currentTimeMillis() - startedAt) / 1000.0
+      setStatus("ready", "pronto em %.1f s".format(secs))
+    } catch (e: Exception) {
+      setStatus("error", e.message ?: e.javaClass.simpleName)
+    }
+  }
+
+  private fun waitForBootstrap(control: TorControlConnection) {
+    val deadline = System.currentTimeMillis() + 180_000
+    var last = -1
+    while (System.currentTimeMillis() < deadline) {
+      val phase = try { control.getInfo("status/bootstrap-phase") } catch (e: Exception) { null } ?: ""
+      val progress = Regex("PROGRESS=(\\d+)").find(phase)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+      if (progress != last) {
+        last = progress
+        val summary = Regex("SUMMARY=\"([^\"]*)\"").find(phase)?.groupValues?.get(1) ?: ""
+        setStatus("publishing", "rede Tor $progress% $summary".trim())
+      }
+      if (progress >= 100) return
+      Thread.sleep(1000)
+    }
+    log("bootstrap não chegou a 100% em 180 s; seguindo assim mesmo")
+  }
+
+  /** Loga eventos de descritores onion (publicação do nosso e busca dos peers). */
+  private fun watchTorEvents(control: TorControlConnection) {
+    control.addRawEventListener { keyword, data ->
+      if (keyword == TorControlCommands.EVENT_HS_DESC && data != null) {
+        val parts = data.split(" ")
+        val action = parts.getOrNull(0) ?: "?"
+        val addr = parts.getOrNull(1)?.take(8) ?: "?"
+        val reason = Regex("REASON=(\\S+)").find(data)?.groupValues?.get(1)
+        if (action != "UPLOAD" && action != "REQUESTED") {
+          log("descritor $action $addr…" + (reason?.let { " ($it)" } ?: ""))
+        }
+      }
+    }
+    try {
+      control.setEvents(listOf(TorControlCommands.EVENT_STATUS_CLIENT, TorControlCommands.EVENT_HS_DESC))
+    } catch (e: Exception) {
+      log("não foi possível assinar eventos do Tor: ${e.message}")
+    }
+  }
+
+  private fun setStatus(s: String, d: String?) {
+    status = s; detail = d
+    emit("onStatus", snapshot())
+  }
+
+  // ---------------------------------------------------------- PeerEvents
+
+  override fun onInboundMessage(peer: PeerId, id: String, text: String, ts: Long) {
+    emit("onMessage", mapOf(
+      "id" to id, "root" to peer.root, "onion" to peer.onion, "name" to peer.name, "text" to text,
+      "sentAt" to ts.toDouble(), "receivedAt" to System.currentTimeMillis().toDouble(),
+    ))
+  }
+
+  override fun onDelivered(root: String, id: String, rttMs: Long) {
+    emit("onDelivery", mapOf("root" to root, "id" to id, "rttMs" to rttMs.toDouble()))
+  }
+
+  override fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?) {
+    emit("onPeer", mapOf("root" to root, "onion" to onion, "name" to name, "state" to state, "detail" to detail))
+  }
+
+  override fun onSendFailed(root: String, ids: List<String>, reason: String) {
+    emit("onSendFailed", mapOf("root" to root, "ids" to ids, "reason" to reason))
+  }
+
+  override fun log(line: String) {
+    emit("onLog", mapOf("line" to line, "at" to System.currentTimeMillis().toDouble()))
+  }
+
+  private companion object {
+    const val VAULT_ONION_KEY = "onion_service_key"
+  }
+}
