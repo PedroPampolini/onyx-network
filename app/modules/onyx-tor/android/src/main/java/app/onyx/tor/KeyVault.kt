@@ -17,10 +17,12 @@ import javax.crypto.spec.GCMParameterSpec
  * O texto cifrado fica em SharedPreferences privadas do app; sem a chave do
  * Keystore (presa a este aparelho) ele é inútil.
  */
-internal class KeyVault(context: Context) {
-  private val prefs = context.getSharedPreferences("onyx_vault", Context.MODE_PRIVATE)
+internal class KeyVault(context: Context, prefsName: String = "onyx_vault") : app.onyx.tor.e2ee.KvStore {
+  private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
-  fun get(name: String): String? {
+  override fun keys(prefix: String): List<String> = prefs.all.keys.filter { it.startsWith(prefix) }
+
+  override fun get(name: String): String? {
     val stored = prefs.getString(name, null) ?: return null
     return try {
       val raw = Base64.decode(stored, Base64.NO_WRAP)
@@ -34,7 +36,7 @@ internal class KeyVault(context: Context) {
     }
   }
 
-  fun put(name: String, value: String) {
+  override fun put(name: String, value: String) {
     val cipher = Cipher.getInstance(TRANSFORMATION)
     cipher.init(Cipher.ENCRYPT_MODE, secretKey())
     val iv = cipher.iv
@@ -42,8 +44,13 @@ internal class KeyVault(context: Context) {
     prefs.edit().putString(name, Base64.encodeToString(iv + ct, Base64.NO_WRAP)).apply()
   }
 
-  fun remove(name: String) {
+  override fun remove(name: String) {
     prefs.edit().remove(name).apply()
+  }
+
+  /** Apaga todas as entradas deste arquivo (a chave do Keystore permanece). */
+  fun clear() {
+    prefs.edit().clear().apply()
   }
 
   private fun secretKey(): SecretKey {

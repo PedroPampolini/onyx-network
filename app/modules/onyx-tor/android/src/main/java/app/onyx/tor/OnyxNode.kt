@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.os.IBinder
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import app.onyx.tor.e2ee.E2ee
+import app.onyx.tor.e2ee.SignalStore
 import app.onyx.tor.identity.IdentityCard
 import app.onyx.tor.identity.IdentityStore
 import net.freehaven.tor.control.TorControlCommands
@@ -34,6 +36,28 @@ internal class OnyxNode(
   private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "onyx-node") }
   private val vault = KeyVault(context)
   val identity = IdentityStore(context, vault)
+
+  /** Estado do protocolo Signal, em arquivo próprio cifrado pelo Keystore. */
+  private val signalVault = KeyVault(context, "onyx_signal")
+  @Volatile private var e2eeInstance: E2ee? = null
+
+  @Synchronized
+  fun e2ee(): E2ee = e2eeInstance ?: E2ee(SignalStore(signalVault) { root ->
+    emit("onE2ee", mapOf("root" to root, "state" to "identity-changed", "detail" to "a chave de criptografia do contato mudou"))
+  }).also { e2eeInstance = it }
+
+  /** Ao apagar a identidade, as chaves e sessões Signal também somem. */
+  @Synchronized
+  fun wipeE2ee() {
+    signalVault.clear()
+    e2eeInstance = null
+  }
+
+  /** Número de segurança com o contato (null se ainda não houve sessão). */
+  fun safetyNumber(root: String): String? {
+    val mine = identity.rootPublic() ?: return null
+    return e2ee().safetyNumber(mine, root)
+  }
 
   @Volatile private var status = "off"
   @Volatile private var detail: String? = null
@@ -168,7 +192,7 @@ internal class OnyxNode(
       val address = result[TorControlCommands.HS_ADDRESS] ?: throw IllegalStateException("tor não retornou endereço")
 
       onion = address
-      hub = PeerHub(socksPort, this, this)
+      hub = PeerHub(socksPort, this, e2ee(), this)
       watchTorEvents(control)
       // TorService sinaliza ON no primeiro circuito, antes do bootstrap terminar.
       // Conectar a .onion com bootstrap incompleto pode demorar muito; esperamos os 100%.
@@ -237,6 +261,10 @@ internal class OnyxNode(
 
   override fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?) {
     emit("onPeer", mapOf("root" to root, "onion" to onion, "name" to name, "state" to state, "detail" to detail))
+  }
+
+  override fun onE2ee(root: String, state: String, detail: String?) {
+    emit("onE2ee", mapOf("root" to root, "state" to state, "detail" to detail))
   }
 
   override fun onSendFailed(root: String, ids: List<String>, reason: String) {

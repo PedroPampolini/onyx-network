@@ -17,7 +17,7 @@ class OnyxTorModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("OnyxTor")
 
-    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onLog")
+    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onE2ee", "onLog")
 
     // ---------------------------------------------------------- identidade
 
@@ -51,6 +51,7 @@ class OnyxTorModule : Module() {
       val n = requireNode()
       n.stop()
       n.identity.wipe()
+      n.wipeE2ee()
       n.invalidateCard()
     }
 
@@ -60,6 +61,11 @@ class OnyxTorModule : Module() {
      */
     Function("databaseKey") {
       requireNode().databaseKey()
+    }
+
+    /** Número de segurança (60 dígitos) com o contato; null antes da primeira sessão cifrada. */
+    AsyncFunction("safetyNumber") { root: String ->
+      requireNode().safetyNumber(root)
     }
 
     AsyncFunction("myCard") {

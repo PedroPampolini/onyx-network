@@ -44,6 +44,9 @@ export type PeerState = 'connecting' | 'retrying' | 'open' | 'closed' | 'failed'
 export type DeliveryEvent = { root: string; id: string; rttMs: number };
 export type PeerEvent = { root: string | null; onion: string | null; name: string | null; state: PeerState; detail?: string | null };
 export type SendFailedEvent = { root: string; ids: string[]; reason: string };
+/** Estado da criptografia ponta a ponta com um contato. */
+export type E2eeState = 'negotiating' | 'ready' | 'error' | 'identity-changed';
+export type E2eeEvent = { root: string; state: E2eeState; detail?: string | null };
 export type LogEvent = { line: string; at: number };
 
 type OnyxTorEvents = {
@@ -52,6 +55,7 @@ type OnyxTorEvents = {
   onDelivery(evt: DeliveryEvent): void;
   onPeer(evt: PeerEvent): void;
   onSendFailed(evt: SendFailedEvent): void;
+  onE2ee(evt: E2eeEvent): void;
   onLog(evt: LogEvent): void;
 };
 
@@ -64,6 +68,8 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   setName(name: string): Promise<void>;
   wipeIdentity(): Promise<void>;
   myCard(): Promise<string>;
+  /** Número de segurança (60 dígitos); null antes da primeira sessão cifrada. */
+  safetyNumber(root: string): Promise<string | null>;
   /** Chave hex do banco SQLCipher (gerada e guardada no Keystore). */
   databaseKey(): string;
   parseCard(text: string): Promise<VerifiedCard>;

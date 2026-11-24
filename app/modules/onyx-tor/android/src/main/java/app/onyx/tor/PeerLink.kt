@@ -1,5 +1,6 @@
 package app.onyx.tor
 
+import app.onyx.tor.e2ee.E2ee
 import app.onyx.tor.identity.Crypto
 import app.onyx.tor.identity.Handshake
 import app.onyx.tor.identity.IdentityCard
@@ -21,17 +22,19 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Protocolo da FASE 1 (frames JSON sobre WebSocket, via Onion Service).
+ * Protocolo da FASE 2 (frames JSON sobre WebSocket, via Onion Service).
  *
- * Handshake (ver identity/Handshake.kt):
- *   {"t":"hello","card":"onyx1:...","nonce":"<b64>"}
- *   {"t":"welcome","card":"onyx1:...","nonce":"<b64>","sig":"<b64>"}
- *   {"t":"auth","sig":"<b64>"}
- * Depois de autenticada, a sessão é BIDIRECIONAL — qualquer lado envia:
- *   {"t":"msg","id":"<uuid>","text":"...","ts":<ms>}
- *   {"t":"ack","id":"<uuid>"}
+ * 1) Handshake de identidade (ver identity/Handshake.kt):
+ *      hello / welcome / auth
+ * 2) Sessão Signal (dentro da sessão autenticada), se ainda não existir:
+ *      {"t":"bundle-req"}
+ *      {"t":"bundle","b":{...},"idsig":"<sig do aparelho sobre a chave Signal>"}
+ * 3) Mensagens cifradas ponta a ponta (libsignal):
+ *      {"t":"msg","id":"<uuid>","ty":2|3,"ct":"<b64>"}     conteúdo: {"text","ts"} com padding
+ *      {"t":"ack","id":"<uuid>"}
+ *      {"t":"nack","id":"<uuid>","reason":"..."}            destino não conseguiu decifrar
  *
- * Sem E2EE ainda: o conteúdo é protegido pelo transporte do Tor (Fase 2: libsignal).
+ * O transporte do Tor continua por baixo (defesa em profundidade).
  */
 internal object Wire {
   const val MAX_FRAME_CHARS = 64 * 1024
@@ -46,16 +49,19 @@ internal object Wire {
 
   fun parse(text: String): JSONObject? =
     if (text.length > MAX_FRAME_CHARS) null else try { JSONObject(text) } catch (e: Exception) { null }
+
+  fun signalIdBytes(identityKeyB64: String) = "onyx-signal-id-v1|$identityKeyB64".toByteArray(Charsets.US_ASCII)
 }
 
-/** Identidade de um peer já autenticado. */
-internal data class PeerId(val root: String, val onion: String, val name: String)
+/** Identidade de um peer já autenticado pelo handshake. */
+internal data class PeerId(val root: String, val onion: String, val name: String, val device: String)
 
 internal interface PeerEvents {
   fun onInboundMessage(peer: PeerId, id: String, text: String, ts: Long)
   fun onDelivered(root: String, id: String, rttMs: Long)
   fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?)
   fun onSendFailed(root: String, ids: List<String>, reason: String)
+  fun onE2ee(root: String, state: String, detail: String?)
   fun log(line: String)
 }
 
@@ -66,28 +72,33 @@ internal interface LocalIdentity {
 }
 
 /**
- * Gerencia sessões autenticadas (entrada e saída), fila de envio e reconexão.
+ * Gerencia sessões autenticadas (entrada e saída), sessões Signal, fila de envio e reconexão.
  * Sessões são indexadas pela chave RAIZ do peer.
  */
 internal class PeerHub(
   socksPort: Int,
   private val me: LocalIdentity,
+  private val e2ee: E2ee,
   private val events: PeerEvents,
 ) {
   private class Session(val peer: PeerId, val send: (String) -> Boolean, val close: () -> Unit)
+  private class Outgoing(val id: String, val plaintext: ByteArray, var attempts: Int = 0)
 
   private val sessions = ConcurrentHashMap<String, Session>()
-  private val pending = ConcurrentHashMap<String, MutableList<Pair<String, String>>>() // root -> (id, frame)
+  private val outbox = ConcurrentHashMap<String, MutableList<Outgoing>>() // root -> a cifrar/enviar
+  private val inFlight = ConcurrentHashMap<String, Pair<String, Outgoing>>() // id -> (root, msg) até o ack
+  private val bundleRequested = ConcurrentHashMap<String, Long>()
   private val dialing = ConcurrentHashMap<String, Boolean>()
   private val sentAt = ConcurrentHashMap<String, Long>()
   private val seenIds = Collections.synchronizedSet(LinkedHashSet<String>())
   private val scheduler = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "onyx-peers") }
+  /** Toda operação Signal roda aqui, em ordem (o ratchet muda a cada mensagem). */
+  private val crypto = Executors.newSingleThreadExecutor { r -> Thread(r, "onyx-crypto") }
 
   private val http = OkHttpClient.Builder()
     // Com proxy SOCKS o OkHttp não resolve DNS localmente: o .onion vai para o Tor.
     .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort)))
-    // Conexão a .onion travada costuma funcionar ao tentar de novo (novo circuito):
-    // timeout menor + novas tentativas é melhor que esperar 120 s.
+    // Conexão a .onion travada costuma funcionar ao tentar de novo (novo circuito).
     .connectTimeout(45, TimeUnit.SECONDS)
     .readTimeout(0, TimeUnit.MILLISECONDS)
     .pingInterval(30, TimeUnit.SECONDS)
@@ -103,21 +114,52 @@ internal class PeerHub(
   fun send(root: String, onion: String, text: String): String {
     val id = UUID.randomUUID().toString()
     val now = System.currentTimeMillis()
-    val frame = JSONObject().put("t", "msg").put("id", id).put("text", text.take(Wire.MAX_TEXT_CHARS)).put("ts", now).toString()
+    val body = JSONObject().put("text", text.take(Wire.MAX_TEXT_CHARS)).put("ts", now).toString().toByteArray(Charsets.UTF_8)
     sentAt[id] = now
-    val s = sessions[root]
-    if (s == null || !s.send(frame)) {
-      pending.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }.add(id to frame)
-      dial(root, onion, attempt = 1)
-    }
+    outbox.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }.add(Outgoing(id, body))
+    if (sessions.containsKey(root)) flush(root) else dial(root, onion, attempt = 1)
     return id
   }
 
+  fun hasE2eeSession(root: String): Boolean = e2ee.hasSession(root)
+
   fun closeAll() {
     sessions.values.forEach { it.close() }
-    sessions.clear(); pending.clear(); dialing.clear()
+    sessions.clear(); outbox.clear(); dialing.clear(); bundleRequested.clear(); inFlight.clear()
     scheduler.shutdownNow()
+    crypto.shutdown()
     http.dispatcher.executorService.shutdown()
+  }
+
+  /** Cifra e envia o que estiver na fila do peer (ou pede o bundle se não há sessão Signal). */
+  private fun flush(root: String) = crypto.execute {
+    val session = sessions[root] ?: return@execute
+    val queue = outbox[root] ?: return@execute
+    if (queue.isEmpty()) return@execute
+    if (!e2ee.hasSession(root)) {
+      val last = bundleRequested[root]
+      if (last == null || System.currentTimeMillis() - last > BUNDLE_RETRY_MS) {
+        bundleRequested[root] = System.currentTimeMillis()
+        events.onE2ee(root, "negotiating", null)
+        session.send(JSONObject().put("t", "bundle-req").toString())
+      }
+      return@execute
+    }
+    val batch = synchronized(queue) { queue.toList().also { queue.clear() } }
+    for (m in batch) {
+      try {
+        val (type, ct) = e2ee.encrypt(root, m.plaintext)
+        m.attempts++
+        inFlight[m.id] = root to m
+        if (!session.send(JSONObject().put("t", "msg").put("id", m.id).put("ty", type).put("ct", ct).toString())) {
+          inFlight.remove(m.id)
+          queue.add(m) // conexão caiu; volta para a fila
+        }
+      } catch (e: Exception) {
+        events.log("falha ao cifrar: ${e.message}")
+        events.onSendFailed(root, listOf(m.id), "falha ao cifrar: ${e.message}")
+      }
+    }
   }
 
   // ------------------------------------------------------------- saída (I)
@@ -151,7 +193,11 @@ internal class PeerHub(
           }
           val sig = me.signWithDevice(Handshake.initTranscript(nonceI, nonceR, onion, myCard.onion))
           webSocket.send(JSONObject().put("t", "auth").put("sig", sig).toString())
-          val session = Session(PeerId(card.root, card.onion, card.name), { webSocket.send(it) }, { webSocket.close(1001, "encerrando") })
+          val session = Session(
+            PeerId(card.root, card.onion, card.name, card.device),
+            { webSocket.send(it) },
+            { webSocket.close(1001, "encerrando") },
+          )
           authed = session
           dialing.remove(root)
           register(session, "saída, ${System.currentTimeMillis() - startedAt} ms")
@@ -176,7 +222,7 @@ internal class PeerHub(
           events.onPeerState(root, onion, null, "retrying", "$reason — nova tentativa em ${delay}s")
           scheduler.schedule({ dial(root, onion, attempt + 1) }, delay, TimeUnit.SECONDS)
         } else {
-          val ids = pending.remove(root)?.map { it.first }.orEmpty()
+          val ids = outbox.remove(root)?.map { it.id }.orEmpty()
           events.onPeerState(root, onion, null, "failed", reason)
           if (ids.isNotEmpty()) events.onSendFailed(root, ids, reason)
         }
@@ -217,7 +263,11 @@ internal class PeerHub(
             val c = card ?: throw IllegalStateException("auth antes de hello")
             val ok = Handshake.verifyDeviceSig(c, Handshake.initTranscript(nonceI!!, nonceR!!, me.card().onion, c.onion), json.getString("sig"))
             require(ok) { "prova de identidade inválida" }
-            val session = Session(PeerId(c.root, c.onion, c.name), { if (conn.isOpen) { conn.send(it); true } else false }, { conn.close(1001, "encerrando") })
+            val session = Session(
+              PeerId(c.root, c.onion, c.name, c.device),
+              { if (conn.isOpen) { conn.send(it); true } else false },
+              { conn.close(1001, "encerrando") },
+            )
             authed = session
             register(session, "entrada")
           }
@@ -240,28 +290,86 @@ internal class PeerHub(
     val root = session.peer.root
     sessions.put(root, session)?.takeIf { it !== session }?.close?.invoke()
     events.onPeerState(root, session.peer.onion, session.peer.name, "open", "autenticado ($how)")
-    pending.remove(root)?.forEach { (_, frame) -> session.send(frame) }
+    if (e2ee.hasSession(root)) events.onE2ee(root, "ready", null)
+    flush(root)
   }
 
   private fun unregister(session: Session, reason: String) {
     if (sessions.remove(session.peer.root, session)) {
       events.onPeerState(session.peer.root, session.peer.onion, session.peer.name, "closed", reason)
+      // Mensagens cifradas sem ack voltam para a fila (serão recifradas na próxima sessão).
+      val root = session.peer.root
+      val pending = inFlight.entries.filter { it.value.first == root }
+      pending.forEach { inFlight.remove(it.key) }
+      if (pending.isNotEmpty()) outbox.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }.addAll(0, pending.map { it.value.second })
     }
   }
 
   private fun handleFrame(session: Session, json: JSONObject) {
+    val root = session.peer.root
     when (json.optString("t")) {
+      "bundle-req" -> crypto.execute {
+        try {
+          val b = e2ee.bundle()
+          val idsig = me.signWithDevice(Wire.signalIdBytes(b.getString("ik")))
+          session.send(JSONObject().put("t", "bundle").put("b", b).put("idsig", idsig).toString())
+        } catch (e: Exception) {
+          events.log("falha ao gerar bundle: ${e.message}")
+        }
+      }
+      "bundle" -> crypto.execute {
+        try {
+          val b = json.getJSONObject("b")
+          // A chave Signal precisa estar assinada pela chave de APARELHO que provou a identidade no handshake.
+          val ok = Crypto.verify(Crypto.unb64(session.peer.device), Wire.signalIdBytes(b.getString("ik")), Crypto.unb64(json.getString("idsig")))
+          require(ok) { "chave Signal não assinada pelo aparelho do contato" }
+          e2ee.processBundle(root, b)
+          bundleRequested.remove(root)
+          events.onE2ee(root, "ready", "sessão criada")
+          flush(root)
+        } catch (e: Exception) {
+          events.onE2ee(root, "error", e.message)
+          events.log("bundle rejeitado: ${e.message}")
+        }
+      }
       "msg" -> {
         val id = json.optString("id")
         if (id.isEmpty() || id.length > 64) return
-        session.send(JSONObject().put("t", "ack").put("id", id).toString())
-        if (!remember(id)) return // duplicata (reenvio) — confirma de novo, mas não exibe
-        events.onInboundMessage(session.peer, id, json.optString("text").take(Wire.MAX_TEXT_CHARS), json.optLong("ts"))
+        crypto.execute {
+          try {
+            val plain = e2ee.decrypt(root, json.getInt("ty"), json.getString("ct"))
+            val body = JSONObject(String(plain, Charsets.UTF_8))
+            session.send(JSONObject().put("t", "ack").put("id", id).toString())
+            if (!remember(id)) return@execute // duplicata — confirma de novo, mas não exibe
+            events.onE2ee(root, "ready", null)
+            events.onInboundMessage(session.peer, id, body.optString("text").take(Wire.MAX_TEXT_CHARS), body.optLong("ts"))
+          } catch (e: org.signal.libsignal.protocol.DuplicateMessageException) {
+            session.send(JSONObject().put("t", "ack").put("id", id).toString())
+          } catch (e: Exception) {
+            events.log("falha ao decifrar de ${session.peer.name}: ${e.javaClass.simpleName} ${e.message ?: ""}")
+            session.send(JSONObject().put("t", "nack").put("id", id).put("reason", e.javaClass.simpleName).toString())
+          }
+        }
       }
       "ack" -> {
         val id = json.optString("id")
+        inFlight.remove(id)
         val t0 = sentAt.remove(id) ?: return
-        events.onDelivered(session.peer.root, id, System.currentTimeMillis() - t0)
+        events.onDelivered(root, id, System.currentTimeMillis() - t0)
+      }
+      "nack" -> crypto.execute {
+        // O destino não conseguiu decifrar (ex.: perdeu o estado da sessão). Recria a sessão e reenvia uma vez.
+        val id = json.optString("id")
+        val (_, m) = inFlight.remove(id) ?: return@execute
+        events.log("destino não decifrou ($id): ${json.optString("reason")} — recriando sessão")
+        e2ee.resetSession(root)
+        if (m.attempts < MAX_CRYPTO_ATTEMPTS) {
+          outbox.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }.add(0, m)
+          bundleRequested.remove(root)
+          flush(root)
+        } else {
+          events.onSendFailed(root, listOf(id), "o destino não conseguiu decifrar")
+        }
       }
     }
   }
@@ -276,6 +384,8 @@ internal class PeerHub(
     const val MAX_ATTEMPTS = 3
     val RETRY_DELAYS_S = longArrayOf(2, 5)
     const val HANDSHAKE_TIMEOUT_S = 30L
+    const val BUNDLE_RETRY_MS = 20_000L
+    const val MAX_CRYPTO_ATTEMPTS = 2
   }
 }
 

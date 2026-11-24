@@ -46,7 +46,32 @@
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26,
+            "buildArchs": [
+              "arm64-v8a",
+              "armeabi-v7a"
+            ],
+            "extraMavenRepos": [
+              "https://build-artifacts.signal.org/libraries/maven/"
+            ],
+            "packagingOptions": {
+              "exclude": [
+                "**/libsignal_jni_testing.so",
+                "**/*.dylib",
+                "**/*.dll",
+                "libsignal_jni_amd64.so",
+                "libsignal_jni_testing_amd64.so"
+              ]
+            }
+          }
+        }
+      ],
+      "./plugins/withCoreLibraryDesugaring"
     ],
     "scheme": "onyx",
     "backgroundColor": "#000000",

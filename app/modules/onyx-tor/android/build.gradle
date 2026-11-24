@@ -33,7 +33,13 @@ dependencies {
   // Ed25519 (RFC 8032). O Android só expõe Ed25519 nativamente a partir da API 33.
   implementation 'org.bouncycastle:bcprov-jdk18on:1.80'
 
+  // E2EE: libsignal (PQXDH + Double Ratchet), AGPL-3.0. Repositório da Signal
+  // configurado via expo-build-properties (extraMavenRepos) — ver ADR 0013.
+  implementation 'org.signal:libsignal-android:0.108.5'
+
   testImplementation 'junit:junit:4.13.2'
+  // Versão JVM (com binários de desktop) para rodar os testes fora do Android.
+  testImplementation 'org.signal:libsignal-client:0.108.5'
   // org.json real para testes JVM (o android.jar só tem stubs).
   testImplementation 'org.json:json:20240303'
 }
@@ -41,5 +47,14 @@ dependencies {
 android {
   testOptions {
     unitTests.returnDefaultValues = true
+  }
+}
+
+// A libsignal é bytecode Java 21, mas o Expo fixa jvmToolchain(17). Só os testes
+// JVM precisam rodar num JDK 21+ (no Android o D8 converte o bytecode normalmente).
+// Rodar: JAVA_HOME=<jdk21> ./gradlew :onyx-tor:testDebugUnitTest
+tasks.withType(Test).configureEach {
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = JavaLanguageVersion.of(21)
   }
 }

@@ -1,4 +1,4 @@
-import { OnyxTor, type NodeState, type PeerEvent } from '../../../modules/onyx-tor';
+import { OnyxTor, type E2eeEvent, type NodeState, type PeerEvent } from '../../../modules/onyx-tor';
 import { contactsStore } from '../contacts/useContacts';
 import {
   deleteMessage,
@@ -27,6 +27,10 @@ export type NodeSnapshot = {
   peers: Record<string, PeerEvent>;
   /** root -> não lidas */
   unread: Record<string, number>;
+  /** root -> estado da criptografia ponta a ponta */
+  e2ee: Record<string, E2eeEvent>;
+  /** roots cuja chave de criptografia mudou (alerta até o usuário dispensar) */
+  keyChanged: Record<string, boolean>;
   log: LogLine[];
   /** Histórico já carregado do banco. */
   historyLoaded: boolean;
@@ -40,6 +44,8 @@ let snapshot: NodeSnapshot = {
   chats: {},
   peers: {},
   unread: {},
+  e2ee: {},
+  keyChanged: {},
   log: [],
   historyLoaded: false,
 };
@@ -148,6 +154,17 @@ function init() {
   OnyxTor.addListener('onSendFailed', (f) => {
     for (const id of f.ids) patchMessage(f.root, id, { state: 'failed', error: f.reason });
   });
+  OnyxTor.addListener('onE2ee', (e) => {
+    if (e.state === 'identity-changed') {
+      set((s) => ({ keyChanged: { ...s.keyChanged, [e.root]: true } }));
+    } else {
+      set((s) => ({ e2ee: { ...s.e2ee, [e.root]: e } }));
+    }
+    if (e.state !== 'ready' || e.detail) {
+      const who = contactsStore.byRoot(e.root)?.name ?? e.root.slice(0, 8);
+      pushLog(`e2ee ${who}: ${e.state}${e.detail ? ` (${e.detail})` : ''}`);
+    }
+  });
 }
 
 export const nodeStore = {
@@ -211,6 +228,10 @@ export const nodeStore = {
       set((s) => ({ unread: { ...s.unread, [root]: 0 } }));
     }
     if (root) markSeen(root).catch(() => {});
+  },
+
+  dismissKeyChanged(root: string) {
+    set((s) => ({ keyChanged: { ...s.keyChanged, [root]: false } }));
   },
 
   /** Esquece o histórico em memória (após apagar identidade/contatos). */

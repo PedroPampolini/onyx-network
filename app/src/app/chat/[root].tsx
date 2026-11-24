@@ -1,8 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 
-import { fingerprint } from '../../../modules/onyx-tor';
+import { OnyxTor, fingerprint } from '../../../modules/onyx-tor';
 import { Avatar, Button, Card, IconButton, Input, MessageBubble, Screen, SystemNotice, Text, space, useTheme } from '../../design-system';
 import { contactsStore, useContacts } from '../../features/contacts/useContacts';
 import { nodeStore } from '../../features/node/nodeStore';
@@ -56,6 +56,29 @@ export default function ChatScreen() {
   };
 
   const status = !ready ? `nó ${node.state.status}` : peer ? PEER_COPY[peer.state] : 'toque para conectar';
+  const e2ee = node.e2ee[root];
+  const e2eeText =
+    e2ee?.state === 'ready'
+      ? 'Criptografia ponta a ponta · toque para ver o número de segurança'
+      : e2ee?.state === 'negotiating'
+        ? 'Negociando criptografia ponta a ponta…'
+        : e2ee?.state === 'error'
+          ? `Falha na criptografia: ${e2ee.detail ?? 'erro desconhecido'}`
+          : 'Mensagens cifradas ponta a ponta (Signal)';
+
+  const showSafetyNumber = async () => {
+    const n = await OnyxTor?.safetyNumber(contact.root).catch(() => null);
+    if (!n) {
+      Alert.alert('Número de segurança', 'Disponível depois da primeira mensagem trocada com esta pessoa.');
+      return;
+    }
+    const groups = n.match(/.{1,5}/g)!;
+    const lines = [0, 4, 8].map((i) => groups.slice(i, i + 4).join('  ')).join('\n');
+    Alert.alert(
+      'Número de segurança',
+      `${lines}\n\nCompare com o número no aparelho de ${contact.name}. Se for igual, ninguém está interceptando a conversa.`,
+    );
+  };
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: color.background }} behavior="padding">
@@ -94,7 +117,22 @@ export default function ChatScreen() {
           onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
           contentContainerStyle={{ padding: space[4], gap: space[3] }}>
           <SystemNotice icon="shield" text={`Identidade ${fingerprint(contact.root)}`} />
-          <SystemNotice icon="lock" text="Transporte cifrado pelo Tor · E2EE chega na Fase 2" />
+          <Pressable accessibilityRole="button" accessibilityLabel="Ver número de segurança" onPress={showSafetyNumber}>
+            <SystemNotice icon="lock" text={e2eeText} />
+          </Pressable>
+          {node.keyChanged[root] ? (
+            <Card>
+              <Text variant="bodyStrong">A chave de criptografia de {contact.name} mudou</Text>
+              <Text variant="caption" tone="secondary">
+                Isso acontece quando a pessoa reinstala o app ou troca de aparelho. Também poderia indicar alguém tentando
+                interceptar a conversa: confira o número de segurança com ela pessoalmente.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: space[2] }}>
+                <Button label="Ver número" style={{ flex: 1 }} onPress={showSafetyNumber} />
+                <Button label="Entendi" variant="secondary" style={{ flex: 1 }} onPress={() => nodeStore.dismissKeyChanged(root)} />
+              </View>
+            </Card>
+          ) : null}
           {contact.status === 'request' ? (
             <Card>
               <Text variant="bodyStrong">{contact.name} quer conversar com você</Text>

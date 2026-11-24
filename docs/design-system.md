@@ -1,5 +1,9 @@
 # Design system — Obsidian
 
+Origem: das três direções exploradas (A Obsidian, B Terminal, C Monolito — mockups privados em
+https://claude.ai/artifact/5eQxhiNN4Lko2GZMbYitXm), o proprietário escolheu **A — Obsidian**, com tema escuro
+padrão e tema claro ([ADR 0010](decisions/0010-design-system-obsidian.md)).
+
 Código: `app/src/design-system/`. Importe tudo de um lugar só:
 
 ```ts

@@ -5,7 +5,9 @@ no próprio celular; um supernó opcional acelera busca, feed e entrega offline,
 
 - Visão e requisitos: [especificacao_rede_social_descentralizada_tor.md](especificacao_rede_social_descentralizada_tor.md)
 - Decisões de arquitetura: [docs/decisions/](docs/decisions/README.md)
-- Fase atual: **Fase 1 — identidade e conexão** → [docs/fase-1.md](docs/fase-1.md) (anterior: [Fase 0](docs/fase-0.md))
+- **Onde paramos / status:** [docs/STATUS.md](docs/STATUS.md) · Próximos passos: [docs/roadmap.md](docs/roadmap.md)
+- Fases concluídas: [0](docs/fase-0.md) · [1](docs/fase-1.md) · [2](docs/fase-2.md)
+- Como desenvolver, buildar e testar: [docs/desenvolvimento.md](docs/desenvolvimento.md)
 - Design system: [docs/design-system.md](docs/design-system.md)
 
 ## Estrutura

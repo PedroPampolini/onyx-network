@@ -17,6 +17,8 @@ Status possíveis: `proposta`, `aceita`, `substituída por NNNN`.
 | [0010](0010-design-system-obsidian.md) | Design system "Obsidian", escuro por padrão | aceita |
 | [0011](0011-identidade-fase-1.md) | Chaves, cartão de identidade e handshake autenticado (Fase 1) | aceita |
 | [0012](0012-historico-cifrado.md) | Histórico local cifrado com SQLCipher | aceita |
+| [0013](0013-e2ee-libsignal.md) | Criptografia ponta a ponta com libsignal (PQXDH + Double Ratchet) | aceita |
+| [0014](0014-supernode-dev-local.md) | Supernó em desenvolvimento: local no PC, sem Docker, Tor do sistema | aceita |
 
 Respostas às "decisões em aberto" da [especificação](../../especificacao_rede_social_descentralizada_tor.md#9-decisões-ainda-em-aberto)
 estão distribuídas nesses ADRs.
