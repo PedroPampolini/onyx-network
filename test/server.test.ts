@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { after, test } from 'node:test';
+import { WebSocket } from 'ws';
+
+import { decodeVerifiedCard, encodeCard, issueCard } from '../src/protocol/card.ts';
+import { b64, publicKey, randomBytes, signEd25519 } from '../src/protocol/crypto.ts';
+import { initTranscript, respTranscript, verifyDeviceSig } from '../src/protocol/handshake.ts';
+import { decodeVerifiedCert } from '../src/registry/certificate.ts';
+import { Registry } from '../src/registry/registry.ts';
+import { startServer } from '../src/server.ts';
+import { newIdentity, onion, type TestIdentity } from './helpers.ts';
+
+// Supernó de teste em memória, porta aleatória.
+const rootSeed = randomBytes(32);
+const deviceSeed = randomBytes(32);
+const registryKey = b64(publicKey(rootSeed));
+const nodeCard = issueCard(rootSeed, publicKey(deviceSeed), onion('s'), 'Supernó teste', Date.now());
+const registry = new Registry(new DatabaseSync(':memory:'), rootSeed, registryKey);
+const port = 20000 + Math.floor(Math.random() * 20000);
+const wss = await startServer({ port, registry, myCard: () => nodeCard, myCardEncoded: () => encodeCard(nodeCard), deviceSeed });
+after(() => wss.close());
+
+/** Cliente que faz o handshake como o app (lado I) e expõe rpc(). */
+async function connect(me: TestIdentity) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+  const frames: Record<string, unknown>[] = [];
+  const waiters: ((f: Record<string, unknown>) => void)[] = [];
+  ws.on('message', (d) => {
+    const f = JSON.parse(d.toString());
+    const w = waiters.shift();
+    if (w) w(f);
+    else frames.push(f);
+  });
+  const next = () => new Promise<Record<string, unknown>>((r) => (frames.length ? r(frames.shift()!) : waiters.push(r)));
+  await new Promise((r) => ws.once('open', r));
+
+  const nI = b64(randomBytes(32));
+  ws.send(JSON.stringify({ t: 'hello', card: encodeCard(me.card), nonce: nI }));
+  const welcome = await next();
+  assert.equal(welcome.t, 'welcome');
+  const card = decodeVerifiedCard(String(welcome.card));
+  assert.equal(card.root, registryKey);
+  assert.ok(verifyDeviceSig(card, respTranscript(nI, String(welcome.nonce), card.onion, me.card.onion), String(welcome.sig)));
+  ws.send(JSON.stringify({ t: 'auth', sig: b64(signEd25519(me.deviceSeed, initTranscript(nI, String(welcome.nonce), card.onion, me.card.onion))) }));
+
+  let n = 0;
+  const rpc = async (op: string, args: object = {}) => {
+    const rid = String(++n);
+    ws.send(JSON.stringify({ t: 'rpc', rid, op, args }));
+    const r = await next();
+    assert.equal(r.rid, rid);
+    return r as { ok: boolean; result?: any; error?: string };
+  };
+  return { ws, rpc };
+}
+
+test('handshake + registro + busca por @username', async () => {
+  const alice = newIdentity(onion('a'), 'Alice');
+  const bob = newIdentity(onion('b'), 'Bob');
+  const a = await connect(alice);
+  const b = await connect(bob);
+
+  assert.deepEqual((await a.rpc('uname.check', { username: 'Alice' })).result, { username: 'alice', available: true });
+  const reg = await a.rpc('uname.register', { username: 'Alice' });
+  assert.ok(reg.ok, reg.error);
+  assert.equal(decodeVerifiedCert(reg.result.cert, registryKey).root, alice.card.root);
+
+  const taken = await b.rpc('uname.register', { username: 'ALICE' });
+  assert.equal(taken.ok, false);
+  assert.match(taken.error!, /já está em uso/);
+
+  const found = await b.rpc('uname.lookup', { username: '@alice' });
+  assert.ok(found.ok);
+  assert.equal(decodeVerifiedCard(found.result.card).onion, alice.card.onion);
+
+  assert.equal((await a.rpc('uname.mine')).result.cert, reg.result.cert);
+  assert.equal((await b.rpc('uname.mine')).result.cert, null);
+  a.ws.close();
+  b.ws.close();
+});
+
+test('rejeita quem não prova a identidade', async () => {
+  const eve = newIdentity(onion('e'), 'Eve');
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+  await new Promise((r) => ws.once('open', r));
+  ws.send(JSON.stringify({ t: 'hello', card: encodeCard(eve.card), nonce: b64(randomBytes(32)) }));
+  await new Promise((r) => ws.once('message', r));
+  ws.send(JSON.stringify({ t: 'auth', sig: b64(randomBytes(64)) }));
+  const code = await new Promise<number>((r) => ws.once('close', (c) => r(c)));
+  assert.equal(code, 4003);
+});
+
+test('RPC antes do handshake fecha a conexão', async () => {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+  await new Promise((r) => ws.once('open', r));
+  ws.send(JSON.stringify({ t: 'rpc', rid: '1', op: 'uname.check', args: { username: 'x' } }));
+  const code = await new Promise<number>((r) => ws.once('close', (c) => r(c)));
+  assert.equal(code, 4003);
+});

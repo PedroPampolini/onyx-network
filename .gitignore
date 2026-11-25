@@ -1,0 +1,7 @@
+node_modules/
+# Dados do supernó: chaves privadas, banco, estado do Tor. NUNCA versionar.
+data/
+# Tor Expert Bundle baixado por `npm run setup:tor`
+tor-bin/
+.env
+*.log
