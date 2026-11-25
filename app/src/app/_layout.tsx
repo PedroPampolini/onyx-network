@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { ThemeProvider, useTheme } from '../design-system';
 import { identityStore, useIdentity } from '../features/identity/identityStore';
 import { nodeStore } from '../features/node/nodeStore';
+import '../features/supernode/supernode'; // configura a chave do cartório no nativo o quanto antes
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -63,7 +64,9 @@ function RootStack() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="chat/[root]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="contacts/add" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="contacts/blocked" />
         <Stack.Screen name="card" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="username" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="lab" />
         <Stack.Screen name="design-system" />
       </Stack.Protected>

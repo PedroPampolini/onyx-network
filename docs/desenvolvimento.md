@@ -57,7 +57,17 @@ sumido, baixar de https://adoptium.net (zip, sem instalar).
 - `create-expo-module` trava pedindo input no terminal deste ambiente; o módulo foi criado à mão.
 - `react-dom` precisou ser fixado em 19.3.0 (conflito de peer com o expo-router).
 - Pasta `app/android` às vezes fica "busy": rodar `./gradlew --stop` e sair da pasta antes de apagar.
+- **Campo controlado que reescreve o texto no Android** (ex.: forçar minúsculas) duplica letras ao digitar rápido
+  ("pppepedpedrpedro"): o teclado reaplica seu buffer de composição. Usar `keyboardType="visible-password"`
+  (desliga composição/sugestões) — ver `src/features/supernode/UsernameInput.tsx`.
 
 ## Commits e branches
 - `fase-1`: Fases 0 e 1. `fase-2`: Fase 2. `master`: só o commit inicial.
 - Mensagens de commit em português, uma por etapa.
+
+## Limpar o ambiente de desenvolvimento
+Procedimento completo (liberar/zerar usernames, resetar supernó, celulares e builds) na skill do Claude Code
+`.claude/skills/limpar-ambiente-dev/SKILL.md` — peça "limpar o ambiente" ou use `/limpar-ambiente-dev`.
+Resumo: zerar usernames = parar o supernó, apagar só `Onyx-Backend/data/supernode.db*` e, nos celulares,
+Perfil → Apagar identidade → restaurar pela frase. **Não apagar `Onyx-Backend/data/` inteira** sem querer trocar
+o `.onion` e a chave do cartório.

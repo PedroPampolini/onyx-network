@@ -73,6 +73,9 @@ export const identityStore = {
     refresh();
   },
 
+  /** Relê o estado nativo (ex.: depois de salvar o certificado de @username). */
+  refresh,
+
   async setName(name: string) {
     await OnyxTor?.setName(name.trim());
     refresh();

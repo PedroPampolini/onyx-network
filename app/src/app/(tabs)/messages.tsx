@@ -15,7 +15,10 @@ import {
   space,
   useTheme,
 } from '../../design-system';
+import { confirmRemoveContact } from '../../features/contacts/removeContact';
 import { useContacts, type Contact } from '../../features/contacts/useContacts';
+import { useIdentity } from '../../features/identity/identityStore';
+import { supernode } from '../../features/supernode/supernode';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
 
 const PEER_LABEL: Record<string, string> = {
@@ -29,6 +32,7 @@ const PEER_LABEL: Record<string, string> = {
 export default function ConversationsScreen() {
   const contacts = useContacts();
   const node = useOnyxNode();
+  const identity = useIdentity();
   const accepted = contacts.filter((c) => c.status === 'accepted');
   const requests = contacts.filter((c) => c.status === 'request');
 
@@ -46,6 +50,16 @@ export default function ConversationsScreen() {
           }
         />
       }>
+      {supernode && !identity.username ? (
+        <Card>
+          <Text variant="bodyStrong">Escolha seu @username</Text>
+          <Text variant="caption" tone="secondary">
+            Assim as pessoas te encontram pela busca. O QR code continua funcionando sem ele.
+          </Text>
+          <Button label="Escolher @username" onPress={() => router.push('/username')} />
+        </Card>
+      ) : null}
+
       {requests.length > 0 ? (
         <>
           <Text variant="label" tone="secondary" style={{ paddingHorizontal: space[2] }}>
@@ -100,11 +114,14 @@ function ContactList({ contacts }: { contacts: Contact[] }) {
               accessibilityRole="button"
               accessibilityLabel={`Conversa com ${c.name}`}
               onPress={() => router.push({ pathname: '/chat/[root]', params: { root: c.root } })}
+              onLongPress={() => confirmRemoveContact(c)}
+              accessibilityHint="Toque longo para remover"
               style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3], opacity: pressed ? 0.7 : 1 })}>
               <Avatar name={c.name} online={peer?.state === 'open'} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text variant="bodyStrong" numberOfLines={1}>
                   {c.name}
+                  {c.username ? <Text variant="caption" tone="muted">{`  @${c.username}`}</Text> : null}
                 </Text>
                 <Text variant="caption" tone="muted" numberOfLines={1}>
                   {last ? `${last.direction === 'out' ? 'Você: ' : ''}${last.text}` : peer ? PEER_LABEL[peer.state] : 'sem mensagens'}

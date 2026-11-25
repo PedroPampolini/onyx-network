@@ -21,7 +21,8 @@ export type IconName =
   | 'node'
   | 'copy'
   | 'sun'
-  | 'moon';
+  | 'moon'
+  | 'trash';
 
 type Props = { name: IconName; size?: number; color?: string; strokeWidth?: number };
 
@@ -110,5 +111,7 @@ function render(name: IconName, p: Record<string, unknown>) {
       );
     case 'moon':
       return <Path {...p} d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />;
+    case 'trash':
+      return <Path {...p} d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />;
   }
 }

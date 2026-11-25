@@ -66,6 +66,9 @@ internal class OnyxNode(
   @Volatile private var startedAt = 0L
   @Volatile private var cachedCard: IdentityCard? = null
 
+  /** Chave pública do cartório de @username (vem do app.json via JS). */
+  @Volatile var registryKey: String? = null
+
   private var torService: TorService? = null
   private var server: PeerServer? = null
   @Volatile private var hub: PeerHub? = null
@@ -127,6 +130,18 @@ internal class OnyxNode(
   fun connect(root: String, onionInput: String) {
     val peerOnion = Wire.normalizeOnion(onionInput) ?: throw IllegalArgumentException("endereço .onion v3 inválido")
     requireHub().connect(root, peerOnion)
+  }
+
+  fun sendFrame(root: String, onionInput: String, frame: String) {
+    val peerOnion = Wire.normalizeOnion(onionInput) ?: throw IllegalArgumentException("endereço .onion v3 inválido")
+    requireHub().sendFrame(root, peerOnion, frame)
+  }
+
+  /** Salva o certificado do próprio @username (verificado) e reemite o cartão. */
+  fun setUsernameCert(cert: String) {
+    val key = registryKey ?: throw IllegalStateException("cartório não configurado")
+    identity.setUsernameCert(cert, key)
+    cachedCard = null
   }
 
   fun send(root: String, onionInput: String, text: String): String {
@@ -192,7 +207,7 @@ internal class OnyxNode(
       val address = result[TorControlCommands.HS_ADDRESS] ?: throw IllegalStateException("tor não retornou endereço")
 
       onion = address
-      hub = PeerHub(socksPort, this, e2ee(), this)
+      hub = PeerHub(socksPort, this, e2ee(), this) { registryKey }
       watchTorEvents(control)
       // TorService sinaliza ON no primeiro circuito, antes do bootstrap terminar.
       // Conectar a .onion com bootstrap incompleto pode demorar muito; esperamos os 100%.
@@ -250,7 +265,7 @@ internal class OnyxNode(
 
   override fun onInboundMessage(peer: PeerId, id: String, text: String, ts: Long) {
     emit("onMessage", mapOf(
-      "id" to id, "root" to peer.root, "onion" to peer.onion, "name" to peer.name, "text" to text,
+      "id" to id, "root" to peer.root, "onion" to peer.onion, "name" to peer.name, "username" to peer.username, "text" to text,
       "sentAt" to ts.toDouble(), "receivedAt" to System.currentTimeMillis().toDouble(),
     ))
   }
@@ -259,8 +274,12 @@ internal class OnyxNode(
     emit("onDelivery", mapOf("root" to root, "id" to id, "rttMs" to rttMs.toDouble()))
   }
 
-  override fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?) {
-    emit("onPeer", mapOf("root" to root, "onion" to onion, "name" to name, "state" to state, "detail" to detail))
+  override fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?, username: String?) {
+    emit("onPeer", mapOf("root" to root, "onion" to onion, "name" to name, "username" to username, "state" to state, "detail" to detail))
+  }
+
+  override fun onFrame(root: String, frame: org.json.JSONObject) {
+    emit("onFrame", mapOf("root" to root, "frame" to frame.toString()))
   }
 
   override fun onE2ee(root: String, state: String, detail: String?) {

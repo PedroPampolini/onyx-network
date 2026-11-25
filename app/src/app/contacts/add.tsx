@@ -61,6 +61,11 @@ export default function AddContactScreen() {
         {added ? (
           <Card>
             <Text variant="heading">{added.name} adicionado</Text>
+            {added.username ? (
+              <Text variant="label" tone="secondary">
+                @{added.username} · verificado pelo cartório
+              </Text>
+            ) : null}
             <Text variant="caption" tone="secondary">
               Assinatura do cartão verificada. Impressão digital:
             </Text>

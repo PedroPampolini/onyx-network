@@ -38,6 +38,10 @@ I → R  auth    {sig_devI("onyx-hs-v1|init|nI|nR|onionR|onionI")}
 - Timeout de conexão 45 s, até 3 tentativas (2 s, 5 s de espera). Falha final → `onSendFailed`, a mensagem fica
   marcada como "falhou" e pode ser reenviada com um toque.
 - Duplicatas descartadas pelo id da mensagem (ack é reenviado).
+- **Entrega confiável (2026-11-24):** cada envio lembra por qual conexão saiu e volta para a fila se *aquela*
+  conexão fechar (antes, mensagens em trânsito se perdiam quando os dois lados discavam ao mesmo tempo e uma conexão
+  substituía a outra). Sem ack em 25 s, a mensagem é recifrada e reenviada (até 5 vezes; o destino descarta duplicatas
+  pelo id). O pedido de bundle Signal é repetido sozinho enquanto houver mensagens esperando.
 
 ## Testes
 `app/modules/onyx-tor/android/src/test` — vetores oficiais RFC 8032 (Ed25519), SLIP-0010, BIP-39 (TREZOR), cartão

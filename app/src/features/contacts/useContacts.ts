@@ -38,8 +38,11 @@ export const contactsStore = {
   /** Garante que a lista foi carregada do banco (eventos podem chegar antes da UI). */
   ensureLoaded: () => (loaded ? Promise.resolve() : (loading ?? reload())),
 
-  /** Valida o cartão (assinatura) no nativo e salva como contato aceito. Lança erro legível. */
-  async addFromCard(cardText: string, myRoot?: string | null): Promise<Contact> {
+  /**
+   * Valida o cartão (assinatura) no nativo e salva como contato aceito. Lança erro legível.
+   * `knownUsername`: @username já verificado por outra via (busca no supernó com prova do log).
+   */
+  async addFromCard(cardText: string, myRoot?: string | null, knownUsername?: string | null): Promise<Contact> {
     if (!OnyxTor) throw new Error('Módulo nativo indisponível');
     const card = await OnyxTor.parseCard(cardText.trim());
     if (myRoot && card.root === myRoot) throw new Error('Esse é o seu próprio cartão.');
@@ -50,6 +53,7 @@ export const contactsStore = {
       device: card.device,
       card: cardText.trim(),
       status: 'accepted',
+      username: card.username ?? knownUsername ?? null,
     });
     await reload();
     return contactsStore.byRoot(card.root)!;
@@ -59,17 +63,17 @@ export const contactsStore = {
    * Alguém AUTENTICADO pelo handshake escreveu sem estar nos contatos: vira pedido.
    * Retorna o status atual do contato (para o chamador saber se deve ignorar bloqueados).
    */
-  async noteSender(root: string, onion: string, name: string): Promise<ContactStatus> {
+  async noteSender(root: string, onion: string, name: string, username?: string | null): Promise<ContactStatus> {
     await contactsStore.ensureLoaded();
     const c = contactsStore.byRoot(root);
     if (c) {
-      if (c.onion !== onion || (name && c.name !== name)) {
-        await upsertContact({ ...c, onion, name: name || c.name });
+      if (c.onion !== onion || (name && c.name !== name) || (username && c.username !== username)) {
+        await upsertContact({ ...c, onion, name: name || c.name, username: username ?? c.username });
         await reload();
       }
       return c.status;
     }
-    await upsertContact({ root, name: name || 'Sem nome', onion, device: '', card: '', status: 'request' });
+    await upsertContact({ root, name: name || 'Sem nome', onion, device: '', card: '', status: 'request', username: username ?? null });
     await reload();
     return 'request';
   },

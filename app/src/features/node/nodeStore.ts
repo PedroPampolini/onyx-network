@@ -118,7 +118,7 @@ function init() {
       set((s) => ({ peers: { ...s.peers, [e.root!]: e } }));
       // Contato conhecido que se autenticou de um .onion novo: atualiza o endereço.
       if (e.state === 'open' && e.onion && contactsStore.byRoot(e.root)) {
-        contactsStore.noteSender(e.root, e.onion, e.name ?? '').catch(() => {});
+        contactsStore.noteSender(e.root, e.onion, e.name ?? '', e.username).catch(() => {});
       }
     }
     const who = e.name || (e.root ? contactsStore.byRoot(e.root)?.name : null) || e.root?.slice(0, 8) || '?';
@@ -128,7 +128,7 @@ function init() {
     // Remetente já foi autenticado pelo handshake: desconhecido vira "pedido de mensagem".
     let status = 'request';
     try {
-      status = await contactsStore.noteSender(m.root, m.onion, m.name);
+      status = await contactsStore.noteSender(m.root, m.onion, m.name, m.username);
     } catch (e) {
       pushLog(`erro ao registrar remetente: ${String(e)}`);
     }
@@ -228,6 +228,14 @@ export const nodeStore = {
       set((s) => ({ unread: { ...s.unread, [root]: 0 } }));
     }
     if (root) markSeen(root).catch(() => {});
+  },
+
+  /** Some com a conversa em memória (o banco já foi limpo ao remover o contato). */
+  forgetChat(root: string) {
+    set((s) => {
+      const drop = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== root));
+      return { chats: drop(s.chats), unread: drop(s.unread), e2ee: drop(s.e2ee), keyChanged: drop(s.keyChanged) };
+    });
   },
 
   dismissKeyChanged(root: string) {

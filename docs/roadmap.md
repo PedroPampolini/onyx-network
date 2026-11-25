@@ -77,6 +77,54 @@ Decisão: [0008](decisions/0008-rede-social.md).
 
 ---
 
+## Busca de usuários indexada (futuro)
+Pedido do proprietário (2026-11-24): hoje a busca no supernó é **exata** (`@pedro` não encontra `pedro1`,
+`pedro2`, `pedropampolini`). Precisamos de um índice mais robusto no supernó:
+- busca por **prefixo/trecho** do `@username` e por **nome de exibição** (sem acento, sem diferenciar maiúsculas),
+  com ranking (exato > prefixo > trecho) e paginação;
+- outros atributos do perfil quando existirem (Fase 5: bio, etc.), respeitando o que a pessoa marcou como público;
+- banco adequado: começar com SQLite FTS5 (índice de texto) no próprio supernó; avaliar Postgres/Meilisearch se crescer;
+- **privacidade:** só indexar quem optar por ser encontrável; nomes de exibição chegam ao supernó pelo cartão no
+  handshake — deixar isso claro na UI e permitir "não aparecer na busca";
+- **antiabuso:** limitar enumeração (ex.: mínimo de 3 caracteres, limite por minuto) para não virar lista de todos
+  os usuários.
+Hoje o app já faz busca **local** (trecho do nome/@ entre os seus contatos, offline) além da busca exata no supernó.
+
+## Supernó distribuído: o que falta no backend (análise de 2026-11-24)
+O supernó atual **não** está pronto para rodar em várias instâncias:
+- Estado num SQLite local de processo único (`node:sqlite`), e a classe `Registry` executa SQL diretamente.
+- As folhas do log ficam num array **em memória** carregado no início; a árvore de Merkle é recalculada inteira
+  (ok para milhares de nomes, não para milhões).
+- Unicidade do `@username` e índice do log garantidos pela restrição `UNIQUE` e pelo contador **daquela** instância:
+  duas instâncias emitiriam o mesmo nome com logs diferentes.
+
+O que já ajuda:
+- O **log append-only assinado** é o primitivo certo para replicação: réplicas reproduzem o log e se verificam com
+  provas de consistência (o app já faz isso).
+- Certificados são verificáveis por qualquer um, offline; leitura (busca/lookup) pode escalar com réplicas.
+- O cartão mais recente de cada identidade é só cache — pode ser repassado por fofoca.
+
+Passos, em ordem:
+1. **Camada de armazenamento** (interface `RegistryStore`): tirar o SQL de dentro do `Registry`; implementação SQLite
+   hoje, Postgres depois. Barato e útil mesmo sem distribuição.
+2. **Escrita × leitura:** um único **líder** emite certificados (escrita); **réplicas** só leem o log (lookup, busca,
+   tree heads), verificando consistência com o líder.
+3. **Merkle persistente** em "tiles" (como o Certificate Transparency moderno) em vez de array em memória.
+4. **Decidir o modelo de vários cartórios** (ADR a escrever): líder único + espelhos; cartórios federados com
+   namespaces; ou consenso (Raft) entre supernós. Afeta a unicidade do `@username`.
+5. Lista distribuída de supernós (seção abaixo) e failover no app.
+
+## Descoberta distribuída de supernós (futuro)
+Decisão do proprietário (2026-11-24): o app se conecta ao supernó **automaticamente** (sem QR nem configuração
+manual). Hoje o `.onion` e a chave do cartório vêm embutidos no build (`app.json → extra.supernode`).
+Evolução planejada para uma arquitetura distribuída:
+- Cada nó mantém uma **lista de supernós** conhecidos (`.onion` + chave), assinada/atualizada e trocada entre nós
+  por fofoca (ex.: no handshake ou numa RPC `peers.supernodes`).
+- O app escolhe supernós da lista (disponibilidade, latência) e faz failover entre eles.
+- Lista inicial embutida no app (bootstrap), como a lista de autoridades de diretório do Tor.
+- Pré-requisito: definir como vários cartórios convivem sem quebrar a unicidade do `@username` (ex.: um cartório
+  principal com espelhos do log, ou cartórios federados com namespaces) — decidir antes de implementar.
+
 ## Depois do MVP
 - Backup cifrado do histórico e multiaparelho (ADR 0009).
 - Mover o supernó para VPS (Oracle Free Tier / Hetzner) com Docker Compose (ADR 0004).

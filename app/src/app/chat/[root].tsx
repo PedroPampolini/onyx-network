@@ -4,6 +4,7 @@ import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-
 
 import { OnyxTor, fingerprint } from '../../../modules/onyx-tor';
 import { Avatar, Button, Card, IconButton, Input, MessageBubble, Screen, SystemNotice, Text, space, useTheme } from '../../design-system';
+import { confirmRemoveContact } from '../../features/contacts/removeContact';
 import { contactsStore, useContacts } from '../../features/contacts/useContacts';
 import { nodeStore } from '../../features/node/nodeStore';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
@@ -36,7 +37,7 @@ export default function ChatScreen() {
 
   // Aquecimento: abre a sessão autenticada ao entrar na conversa.
   useEffect(() => {
-    if (ready && contact) nodeStore.warmUp(contact.root, contact.onion);
+    if (ready && contact && contact.status !== "blocked") nodeStore.warmUp(contact.root, contact.onion);
   }, [ready, contact]);
 
   if (!contact) {
@@ -47,8 +48,10 @@ export default function ChatScreen() {
     );
   }
 
+  const blocked = contact.status === 'blocked';
+
   const send = () => {
-    if (!draft.trim()) return;
+    if (!draft.trim() || blocked) return;
     // Responder a um pedido = aceitar a conversa.
     if (contact.status === 'request') contactsStore.setStatus(contact.root, 'accepted').catch(() => {});
     nodeStore.send(contact.root, contact.onion, draft);
@@ -93,23 +96,29 @@ export default function ChatScreen() {
                 {contact.name}
               </Text>
               <Text variant="caption" tone="muted" numberOfLines={1}>
-                {status}
+                {contact.username ? `@${contact.username} · ${status}` : status}
               </Text>
             </View>
+            <IconButton
+              icon="trash"
+              variant="plain"
+              accessibilityLabel={`Remover ${contact.name}`}
+              onPress={() => confirmRemoveContact(contact, () => router.back())}
+            />
           </View>
         }
         footer={
           <View style={{ flexDirection: 'row', gap: space[2], padding: 14, borderTopWidth: 1, borderTopColor: color.border }}>
             <Input
               accessibilityLabel="Mensagem"
-              placeholder={ready ? 'Mensagem' : 'Aguardando o nó…'}
+              placeholder={blocked ? 'Contato bloqueado' : ready ? 'Mensagem' : 'Aguardando o nó…'}
               value={draft}
               onChangeText={setDraft}
-              editable={ready}
+              editable={ready && !blocked}
               onSubmitEditing={send}
               returnKeyType="send"
             />
-            <IconButton icon="send" variant="solid" size={48} accessibilityLabel="Enviar" onPress={send} disabled={!ready || !draft.trim()} />
+            <IconButton icon="send" variant="solid" size={48} accessibilityLabel="Enviar" onPress={send} disabled={!ready || blocked || !draft.trim()} />
           </View>
         }>
         <ScrollView
@@ -133,6 +142,15 @@ export default function ChatScreen() {
               </View>
             </Card>
           ) : null}
+          {blocked ? (
+            <Card>
+              <Text variant="bodyStrong">Você bloqueou {contact.name}</Text>
+              <Text variant="caption" tone="secondary">
+                As mensagens dessa pessoa são descartadas sem aviso a ela. Desbloqueie para voltar a conversar.
+              </Text>
+              <Button label="Desbloquear" onPress={() => contactsStore.setStatus(contact.root, 'accepted')} />
+            </Card>
+          ) : null}
           {contact.status === 'request' ? (
             <Card>
               <Text variant="bodyStrong">{contact.name} quer conversar com você</Text>
@@ -146,10 +164,23 @@ export default function ChatScreen() {
                   label="Bloquear"
                   variant="secondary"
                   style={{ flex: 1 }}
-                  onPress={async () => {
-                    await contactsStore.setStatus(contact.root, 'blocked');
-                    router.back();
-                  }}
+                  onPress={() =>
+                    Alert.alert(
+                      `Bloquear ${contact.name}?`,
+                      'As mensagens dessa pessoa serão descartadas sem aviso a ela. Você pode desbloquear em Perfil → Contatos bloqueados.',
+                      [
+                        { text: 'Cancelar', style: 'cancel' },
+                        {
+                          text: 'Bloquear',
+                          style: 'destructive',
+                          onPress: async () => {
+                            await contactsStore.setStatus(contact.root, 'blocked');
+                            router.back();
+                          },
+                        },
+                      ],
+                    )
+                  }
                 />
               </View>
             </Card>

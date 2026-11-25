@@ -40,6 +40,16 @@ const MIGRATIONS: string[] = [
      seen INTEGER NOT NULL DEFAULT 1
    );
    CREATE INDEX messages_by_peer ON messages (peer_root, at);`,
+  // v3 — @username verificado do contato (Fase 3)
+  `ALTER TABLE contacts ADD COLUMN username TEXT;`,
+  // v4 — cache de buscas no supernó (resultados já verificados; ver features/supernode/lookupCache.ts)
+  `CREATE TABLE lookup_cache (
+     username TEXT PRIMARY KEY NOT NULL,
+     found INTEGER NOT NULL,
+     root TEXT,
+     card TEXT,
+     fetched_at INTEGER NOT NULL
+   );`,
 ];
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;

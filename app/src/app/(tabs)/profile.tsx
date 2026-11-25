@@ -23,6 +23,7 @@ import {
 import { contactsStore } from '../../features/contacts/useContacts';
 import { identityStore, useIdentity } from '../../features/identity/identityStore';
 import { nodeStore } from '../../features/node/nodeStore';
+import { forgetRegistryTracking } from '../../features/supernode/supernode';
 
 const THEME_OPTIONS: { key: ThemePreference; label: string; icon: IconName }[] = [
   { key: 'dark', label: 'Escuro', icon: 'moon' },
@@ -49,6 +50,7 @@ export default function ProfileScreen() {
           onPress: async () => {
             await contactsStore.clear(); // apaga contatos E histórico
             nodeStore.resetHistory();
+            forgetRegistryTracking();
             await identityStore.wipe();
           },
         },
@@ -62,6 +64,11 @@ export default function ProfileScreen() {
           <Avatar name={identity.name || 'Você'} size={56} />
           <View style={{ flex: 1 }}>
             <Text variant="heading">{identity.name || 'Sem nome'}</Text>
+            {identity.username ? (
+              <Text variant="label" tone="secondary">
+                @{identity.username}
+              </Text>
+            ) : null}
             <Text variant="mono" tone="muted">
               {identity.root ? fingerprint(identity.root) : '—'}
             </Text>
@@ -93,9 +100,13 @@ export default function ProfileScreen() {
             />
           </View>
         )}
-        <Text variant="caption" tone="muted">
-          O @username único e permanente chega na Fase 3.
-        </Text>
+        {identity.username ? (
+          <Text variant="caption" tone="muted">
+            @{identity.username} é permanente.
+          </Text>
+        ) : (
+          <Button label="Escolher meu @username" icon="user" variant="secondary" onPress={() => router.push('/username')} />
+        )}
       </Card>
 
       <Card>
@@ -134,6 +145,8 @@ export default function ProfileScreen() {
       </Card>
 
       <Card style={{ gap: 0, paddingVertical: space[1] }}>
+        <NavRow href="/contacts/blocked" icon="lock" label="Contatos bloqueados" />
+        <Divider />
         <NavRow href="/lab" icon="node" label="Diagnóstico do nó" />
         <Divider />
         <NavRow href="/design-system" icon="copy" label="Catálogo do design system" />
@@ -144,7 +157,7 @@ export default function ProfileScreen() {
   );
 }
 
-function NavRow({ href, icon, label }: { href: '/lab' | '/design-system'; icon: IconName; label: string }) {
+function NavRow({ href, icon, label }: { href: '/lab' | '/design-system' | '/contacts/blocked'; icon: IconName; label: string }) {
   const { color } = useTheme();
   return (
     <Link href={href} asChild>

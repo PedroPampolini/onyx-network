@@ -34,6 +34,11 @@ export default function MyCardScreen() {
       }>
       <Card style={{ alignItems: 'center', paddingVertical: space[6] }}>
         <Text variant="title">{identity.name}</Text>
+        {identity.username ? (
+          <Text variant="heading" tone="secondary">
+            @{identity.username}
+          </Text>
+        ) : null}
         {identity.root ? (
           <Text variant="mono" tone="muted">
             {fingerprint(identity.root)}
@@ -51,8 +56,9 @@ export default function MyCardScreen() {
       </Card>
 
       <Text variant="caption" tone="muted">
-        O cartão é assinado pela sua chave raiz: quem o escanear consegue verificar que esse aparelho é seu. Ao
-        conversar, compare a impressão digital acima com a que aparece no aparelho da outra pessoa.
+        O cartão leva tudo para te adicionar mesmo sem o supernó: nome, @username (com o certificado do cartório),
+        endereço .onion e chaves, assinado pela sua chave raiz. Compare a impressão digital acima com a que aparece no
+        aparelho da outra pessoa.
       </Text>
 
       {card ? (

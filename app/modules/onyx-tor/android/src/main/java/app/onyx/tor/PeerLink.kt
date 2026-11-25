@@ -54,14 +54,16 @@ internal object Wire {
 }
 
 /** Identidade de um peer já autenticado pelo handshake. */
-internal data class PeerId(val root: String, val onion: String, val name: String, val device: String)
+internal data class PeerId(val root: String, val onion: String, val name: String, val device: String, val username: String?)
 
 internal interface PeerEvents {
   fun onInboundMessage(peer: PeerId, id: String, text: String, ts: Long)
   fun onDelivered(root: String, id: String, rttMs: Long)
-  fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?)
+  fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?, username: String? = null)
   fun onSendFailed(root: String, ids: List<String>, reason: String)
   fun onE2ee(root: String, state: String, detail: String?)
+  /** Frame de tipo não tratado aqui (ex.: respostas "rpc-r" do supernó) — repassado ao JS. */
+  fun onFrame(root: String, frame: JSONObject)
   fun log(line: String)
 }
 
@@ -80,13 +82,19 @@ internal class PeerHub(
   private val me: LocalIdentity,
   private val e2ee: E2ee,
   private val events: PeerEvents,
+  /** Chave do cartório para verificar @username nos cartões (null = não configurado). */
+  private val registryKey: () -> String?,
 ) {
   private class Session(val peer: PeerId, val send: (String) -> Boolean, val close: () -> Unit)
-  private class Outgoing(val id: String, val plaintext: ByteArray, var attempts: Int = 0)
+  /** sends = vezes que foi cifrada/enviada; resets = vezes que o destino não decifrou (nack). */
+  private class Outgoing(val id: String, val plaintext: ByteArray, var sends: Int = 0, var resets: Int = 0)
+  /** Mensagem enviada aguardando ack — lembra POR QUAL conexão saiu. */
+  private class InFlight(val root: String, val msg: Outgoing, val session: Session, val sendNo: Int)
 
   private val sessions = ConcurrentHashMap<String, Session>()
   private val outbox = ConcurrentHashMap<String, MutableList<Outgoing>>() // root -> a cifrar/enviar
-  private val inFlight = ConcurrentHashMap<String, Pair<String, Outgoing>>() // id -> (root, msg) até o ack
+  private val rawOutbox = ConcurrentHashMap<String, MutableList<String>>() // root -> frames sem E2EE (ex.: RPC do supernó)
+  private val inFlight = ConcurrentHashMap<String, InFlight>() // id -> envio aguardando ack
   private val bundleRequested = ConcurrentHashMap<String, Long>()
   private val dialing = ConcurrentHashMap<String, Boolean>()
   private val sentAt = ConcurrentHashMap<String, Long>()
@@ -123,16 +131,30 @@ internal class PeerHub(
 
   fun hasE2eeSession(root: String): Boolean = e2ee.hasSession(root)
 
+  /**
+   * Envia um frame JSON "cru" (sem E2EE) pela sessão autenticada — usado para o RPC do supernó.
+   * Tipos reservados ao protocolo não podem ser enviados por aqui.
+   */
+  fun sendFrame(root: String, onion: String, frame: String) {
+    val t = Wire.parse(frame)?.optString("t") ?: throw IllegalArgumentException("frame inválido")
+    require(t !in RESERVED_TYPES) { "tipo de frame reservado: $t" }
+    val s = sessions[root]
+    if (s == null || !s.send(frame)) {
+      rawOutbox.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }.add(frame)
+      dial(root, onion, attempt = 1)
+    }
+  }
+
   fun closeAll() {
     sessions.values.forEach { it.close() }
-    sessions.clear(); outbox.clear(); dialing.clear(); bundleRequested.clear(); inFlight.clear()
+    sessions.clear(); outbox.clear(); rawOutbox.clear(); dialing.clear(); bundleRequested.clear(); inFlight.clear()
     scheduler.shutdownNow()
     crypto.shutdown()
     http.dispatcher.executorService.shutdown()
   }
 
   /** Cifra e envia o que estiver na fila do peer (ou pede o bundle se não há sessão Signal). */
-  private fun flush(root: String) = crypto.execute {
+  private fun flush(root: String): Unit = crypto.execute {
     val session = sessions[root] ?: return@execute
     val queue = outbox[root] ?: return@execute
     if (queue.isEmpty()) return@execute
@@ -143,18 +165,36 @@ internal class PeerHub(
         events.onE2ee(root, "negotiating", null)
         session.send(JSONObject().put("t", "bundle-req").toString())
       }
+      // Se o bundle não chegar (frame perdido), tenta de novo sozinho enquanto houver mensagens na fila.
+      scheduler.schedule({ flush(root) }, BUNDLE_RETRY_MS + 1_000, TimeUnit.MILLISECONDS)
       return@execute
     }
     val batch = synchronized(queue) { queue.toList().also { queue.clear() } }
     for (m in batch) {
+      if (m.sends >= MAX_SENDS) {
+        sentAt.remove(m.id)
+        events.onSendFailed(root, listOf(m.id), "sem confirmação depois de ${m.sends} tentativas")
+        continue
+      }
       try {
         val (type, ct) = e2ee.encrypt(root, m.plaintext)
-        m.attempts++
-        inFlight[m.id] = root to m
+        m.sends++
+        val sendNo = m.sends
+        inFlight[m.id] = InFlight(root, m, session, sendNo)
         if (!session.send(JSONObject().put("t", "msg").put("id", m.id).put("ty", type).put("ct", ct).toString())) {
           inFlight.remove(m.id)
           queue.add(m) // conexão caiu; volta para a fila
+          continue
         }
+        // Sem ack a tempo (frame ou ack perdidos): volta para a fila e reenvia. O destino descarta duplicatas pelo id.
+        scheduler.schedule({
+          val f = inFlight[m.id]
+          if (f != null && f.sendNo == sendNo && inFlight.remove(m.id, f)) {
+            events.log("sem confirmação de ${m.id.take(8)} em ${ACK_TIMEOUT_S}s — reenviando")
+            requeue(root, listOf(m))
+            flush(root)
+          }
+        }, ACK_TIMEOUT_S, TimeUnit.SECONDS)
       } catch (e: Exception) {
         events.log("falha ao cifrar: ${e.message}")
         events.onSendFailed(root, listOf(m.id), "falha ao cifrar: ${e.message}")
@@ -194,7 +234,7 @@ internal class PeerHub(
           val sig = me.signWithDevice(Handshake.initTranscript(nonceI, nonceR, onion, myCard.onion))
           webSocket.send(JSONObject().put("t", "auth").put("sig", sig).toString())
           val session = Session(
-            PeerId(card.root, card.onion, card.name, card.device),
+            PeerId(card.root, card.onion, card.name, card.device, IdentityCard.verifiedUsername(card, registryKey())),
             { webSocket.send(it) },
             { webSocket.close(1001, "encerrando") },
           )
@@ -223,6 +263,7 @@ internal class PeerHub(
           scheduler.schedule({ dial(root, onion, attempt + 1) }, delay, TimeUnit.SECONDS)
         } else {
           val ids = outbox.remove(root)?.map { it.id }.orEmpty()
+          rawOutbox.remove(root)
           events.onPeerState(root, onion, null, "failed", reason)
           if (ids.isNotEmpty()) events.onSendFailed(root, ids, reason)
         }
@@ -264,7 +305,7 @@ internal class PeerHub(
             val ok = Handshake.verifyDeviceSig(c, Handshake.initTranscript(nonceI!!, nonceR!!, me.card().onion, c.onion), json.getString("sig"))
             require(ok) { "prova de identidade inválida" }
             val session = Session(
-              PeerId(c.root, c.onion, c.name, c.device),
+              PeerId(c.root, c.onion, c.name, c.device, IdentityCard.verifiedUsername(c, registryKey())),
               { if (conn.isOpen) { conn.send(it); true } else false },
               { conn.close(1001, "encerrando") },
             )
@@ -289,20 +330,30 @@ internal class PeerHub(
   private fun register(session: Session, how: String) {
     val root = session.peer.root
     sessions.put(root, session)?.takeIf { it !== session }?.close?.invoke()
-    events.onPeerState(root, session.peer.onion, session.peer.name, "open", "autenticado ($how)")
+    events.onPeerState(root, session.peer.onion, session.peer.name, "open", "autenticado ($how)", session.peer.username)
     if (e2ee.hasSession(root)) events.onE2ee(root, "ready", null)
+    rawOutbox.remove(root)?.let { frames -> synchronized(frames) { frames.forEach { session.send(it) } } }
     flush(root)
   }
 
   private fun unregister(session: Session, reason: String) {
-    if (sessions.remove(session.peer.root, session)) {
-      events.onPeerState(session.peer.root, session.peer.onion, session.peer.name, "closed", reason)
-      // Mensagens cifradas sem ack voltam para a fila (serão recifradas na próxima sessão).
-      val root = session.peer.root
-      val pending = inFlight.entries.filter { it.value.first == root }
-      pending.forEach { inFlight.remove(it.key) }
-      if (pending.isNotEmpty()) outbox.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }.addAll(0, pending.map { it.value.second })
+    val root = session.peer.root
+    if (sessions.remove(root, session)) {
+      events.onPeerState(root, session.peer.onion, session.peer.name, "closed", reason, session.peer.username)
     }
+    // Mensagens que saíram por ESTA conexão e não tiveram ack voltam para a fila — inclusive quando a
+    // conexão foi substituída por outra (os dois lados discaram ao mesmo tempo). Antes elas se perdiam.
+    val pending = inFlight.entries.filter { it.value.session === session }
+    pending.forEach { inFlight.remove(it.key, it.value) }
+    if (pending.isNotEmpty()) {
+      requeue(root, pending.map { it.value.msg })
+      if (sessions.containsKey(root)) flush(root)
+    }
+  }
+
+  private fun requeue(root: String, msgs: List<Outgoing>) {
+    val q = outbox.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }
+    synchronized(q) { q.addAll(0, msgs.filter { m -> q.none { it.id == m.id } }) }
   }
 
   private fun handleFrame(session: Session, json: JSONObject) {
@@ -360,17 +411,19 @@ internal class PeerHub(
       "nack" -> crypto.execute {
         // O destino não conseguiu decifrar (ex.: perdeu o estado da sessão). Recria a sessão e reenvia uma vez.
         val id = json.optString("id")
-        val (_, m) = inFlight.remove(id) ?: return@execute
+        val m = inFlight.remove(id)?.msg ?: return@execute
         events.log("destino não decifrou ($id): ${json.optString("reason")} — recriando sessão")
         e2ee.resetSession(root)
-        if (m.attempts < MAX_CRYPTO_ATTEMPTS) {
-          outbox.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }.add(0, m)
+        m.resets++
+        if (m.resets < MAX_CRYPTO_ATTEMPTS) {
+          requeue(root, listOf(m))
           bundleRequested.remove(root)
           flush(root)
         } else {
           events.onSendFailed(root, listOf(id), "o destino não conseguiu decifrar")
         }
       }
+      else -> events.onFrame(root, json)
     }
   }
 
@@ -386,6 +439,10 @@ internal class PeerHub(
     const val HANDSHAKE_TIMEOUT_S = 30L
     const val BUNDLE_RETRY_MS = 20_000L
     const val MAX_CRYPTO_ATTEMPTS = 2
+    /** Reenvios por falta de ack antes de desistir. */
+    const val MAX_SENDS = 5
+    const val ACK_TIMEOUT_S = 25L
+    private val RESERVED_TYPES = setOf("hello", "welcome", "auth", "bundle-req", "bundle", "msg", "ack", "nack")
   }
 }
 

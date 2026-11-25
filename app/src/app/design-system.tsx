@@ -24,7 +24,7 @@ import {
   type TypeVariant,
 } from '../design-system';
 
-const ICONS: IconName[] = ['home', 'search', 'plus', 'chat', 'user', 'heart', 'repost', 'shield', 'lock', 'back', 'send', 'check', 'checks', 'mailbox', 'node', 'copy', 'sun', 'moon'];
+const ICONS: IconName[] = ['home', 'search', 'plus', 'chat', 'user', 'heart', 'repost', 'shield', 'lock', 'back', 'send', 'check', 'checks', 'mailbox', 'node', 'copy', 'sun', 'moon', 'trash'];
 
 /** Catálogo vivo do design system Obsidian — útil para revisar claro/escuro. */
 export default function DesignSystemScreen() {

@@ -86,6 +86,10 @@
       },
       "eas": {
         "projectId": "79d9c199-936f-4da9-9e09-f84a09928cb6"
+      },
+      "supernode": {
+        "onion": "ynenwjex5aaaz2j2jcgswnwpygumt4ttst6sgct4g5kqlmf7f4osg7qd",
+        "registryKey": "a95SoBK0Mvwfd_UGdhgDbnv_qYqD0OFP3oZgebLv9QY"
       }
     },
     "owner": "pedromendicino"

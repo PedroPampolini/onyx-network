@@ -24,10 +24,22 @@ export type IdentityStatus = {
   /** Chave pública do aparelho (base64url). */
   device?: string | null;
   name?: string;
+  /** @username verificado pelo cartório (imutável), se já registrado. */
+  username?: string | null;
+  usernameCert?: string | null;
 };
 
 /** Cartão de identidade já com assinatura verificada pelo nativo. */
-export type VerifiedCard = { root: string; device: string; onion: string; name: string; issuedAt: number };
+export type VerifiedCard = {
+  root: string;
+  device: string;
+  onion: string;
+  name: string;
+  issuedAt: number;
+  /** Só preenchido se o certificado do cartório for válido e da mesma identidade. */
+  username: string | null;
+  hasUsernameCert: boolean;
+};
 
 export type InboundMessage = {
   id: string;
@@ -35,6 +47,7 @@ export type InboundMessage = {
   root: string;
   onion: string;
   name: string;
+  username: string | null;
   text: string;
   sentAt: number;
   receivedAt: number;
@@ -42,7 +55,16 @@ export type InboundMessage = {
 
 export type PeerState = 'connecting' | 'retrying' | 'open' | 'closed' | 'failed';
 export type DeliveryEvent = { root: string; id: string; rttMs: number };
-export type PeerEvent = { root: string | null; onion: string | null; name: string | null; state: PeerState; detail?: string | null };
+export type PeerEvent = {
+  root: string | null;
+  onion: string | null;
+  name: string | null;
+  username?: string | null;
+  state: PeerState;
+  detail?: string | null;
+};
+/** Frame não tratado pelo nativo (ex.: respostas "rpc-r" do supernó). `frame` é JSON. */
+export type FrameEvent = { root: string; frame: string };
 export type SendFailedEvent = { root: string; ids: string[]; reason: string };
 /** Estado da criptografia ponta a ponta com um contato. */
 export type E2eeState = 'negotiating' | 'ready' | 'error' | 'identity-changed';
@@ -56,6 +78,7 @@ type OnyxTorEvents = {
   onPeer(evt: PeerEvent): void;
   onSendFailed(evt: SendFailedEvent): void;
   onE2ee(evt: E2eeEvent): void;
+  onFrame(evt: FrameEvent): void;
   onLog(evt: LogEvent): void;
 };
 
@@ -70,6 +93,31 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   myCard(): Promise<string>;
   /** Número de segurança (60 dígitos); null antes da primeira sessão cifrada. */
   safetyNumber(root: string): Promise<string | null>;
+  /** Chave pública do cartório de @username (null desliga a verificação). */
+  setRegistryKey(key: string | null): void;
+  /** Guarda o certificado do próprio @username (confere assinatura e identidade). */
+  setUsernameCert(cert: string): Promise<void>;
+  /** Certificado + prova de inclusão + tree head assinado do log de transparência. */
+  verifyUsernameInLog(
+    cert: string,
+    proof: string[],
+    size: number,
+    root: string,
+    ts: number,
+    sig: string,
+  ): Promise<{ username: string; root: string; inLog: boolean }>;
+  /** O tree head novo (assinado) estende o antigo? false = log reescrito ou assinatura inválida. */
+  verifyLogConsistency(
+    oldSize: number,
+    oldRoot: string,
+    newSize: number,
+    newRoot: string,
+    newTs: number,
+    newSig: string,
+    proof: string[],
+  ): Promise<boolean>;
+  /** Frame JSON cru (sem E2EE) pela sessão autenticada — RPC com o supernó. */
+  sendFrame(root: string, onion: string, frame: string): Promise<void>;
   /** Chave hex do banco SQLCipher (gerada e guardada no Keystore). */
   databaseKey(): string;
   parseCard(text: string): Promise<VerifiedCard>;

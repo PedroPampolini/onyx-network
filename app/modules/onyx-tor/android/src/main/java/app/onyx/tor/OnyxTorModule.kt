@@ -17,7 +17,7 @@ class OnyxTorModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("OnyxTor")
 
-    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onE2ee", "onLog")
+    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onE2ee", "onFrame", "onLog")
 
     // ---------------------------------------------------------- identidade
 
@@ -28,6 +28,8 @@ class OnyxTorModule : Module() {
         "root" to n.identity.rootPublic(),
         "device" to n.identity.devicePublic(),
         "name" to n.identity.name(),
+        "username" to n.identity.username(),
+        "usernameCert" to n.identity.usernameCert(),
       )
     }
 
@@ -72,10 +74,50 @@ class OnyxTorModule : Module() {
       requireNode().myCard()
     }
 
-    /** Valida assinatura de um cartão recebido (QR/colado). Lança erro legível se inválido. */
+    /**
+     * Valida assinatura de um cartão recebido (QR/colado). Lança erro legível se inválido.
+     * `username` só vem preenchido se o certificado do cartório for válido e da mesma identidade.
+     */
     AsyncFunction("parseCard") { text: String ->
       val c = IdentityCard.decodeVerified(text)
-      mapOf("root" to c.root, "device" to c.device, "onion" to c.onion, "name" to c.name, "issuedAt" to c.issuedAt.toDouble())
+      mapOf(
+        "root" to c.root, "device" to c.device, "onion" to c.onion, "name" to c.name, "issuedAt" to c.issuedAt.toDouble(),
+        "username" to IdentityCard.verifiedUsername(c, node?.registryKey),
+        "hasUsernameCert" to (c.uc != null),
+      )
+    }
+
+    /** Configura a chave do cartório (app.json → extra.supernode.registryKey). */
+    Function("setRegistryKey") { key: String? ->
+      requireNode().registryKey = key?.takeIf { it.isNotBlank() }
+    }
+
+    /** Guarda o certificado do próprio @username (confere assinatura e identidade). */
+    AsyncFunction("setUsernameCert") { cert: String ->
+      requireNode().setUsernameCert(cert)
+    }
+
+    /** Verifica certificado + prova de inclusão + tree head assinado do log de transparência. */
+    AsyncFunction("verifyUsernameInLog") { cert: String, proof: List<String>, size: Double, root: String, ts: Double, sig: String ->
+      val key = node?.registryKey ?: throw IllegalStateException("cartório não configurado")
+      val c = app.onyx.tor.identity.UsernameCert.decodeVerified(cert, key)
+      mapOf(
+        "username" to c.u, "root" to c.root,
+        "inLog" to app.onyx.tor.identity.TransparencyLog.verifyCertInLog(c, key, proof, size.toLong(), root, ts.toLong(), sig),
+      )
+    }
+
+    /** O tree head novo (assinado) estende o último que o app guardou? Detecta log reescrito. */
+    AsyncFunction("verifyLogConsistency") { oldSize: Double, oldRoot: String, newSize: Double, newRoot: String, newTs: Double, newSig: String, proof: List<String> ->
+      val key = node?.registryKey ?: throw IllegalStateException("cartório não configurado")
+      app.onyx.tor.identity.TransparencyLog.verifyTreeHeadExtends(
+        key, oldSize.toLong(), oldRoot, newSize.toLong(), newRoot, newTs.toLong(), newSig, proof,
+      )
+    }
+
+    /** Frame cru (sem E2EE) pela sessão autenticada — RPC com o supernó. */
+    AsyncFunction("sendFrame") { root: String, onion: String, frame: String ->
+      requireNode().sendFrame(root, onion, frame)
     }
 
     // ------------------------------------------------------------------- nó
