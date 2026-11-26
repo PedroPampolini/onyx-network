@@ -6,6 +6,7 @@ import { config } from './config.ts';
 import { loadOrCreateKeys } from './identity.ts';
 import { log } from './log.ts';
 import { encodeCard, issueCard, type IdentityCard } from './protocol/card.ts';
+import { Mailbox } from './mailbox/mailbox.ts';
 import { Registry } from './registry/registry.ts';
 import { startServer } from './server.ts';
 import { startTor } from './tor.ts';
@@ -15,6 +16,14 @@ const keys = loadOrCreateKeys(config.dataDir);
 const db = new DatabaseSync(join(config.dataDir, 'supernode.db'));
 db.exec('PRAGMA journal_mode = WAL;');
 const registry = new Registry(db, keys.rootSeed, keys.root);
+const mailbox = new Mailbox(db);
+// Limpeza de envelopes vencidos (14 dias) a cada hora.
+const purge = () => {
+  const n = mailbox.purgeExpired();
+  if (n) log.info(`mailbox: ${n} envelope(s) vencido(s) removido(s)`);
+};
+purge();
+setInterval(purge, 60 * 60 * 1000).unref();
 
 let card: IdentityCard | null = null;
 let cardEncoded = '';
@@ -22,6 +31,7 @@ let cardEncoded = '';
 const server = await startServer({
   port: config.port,
   registry,
+  mailbox,
   myCard: () => card!,
   myCardEncoded: () => cardEncoded,
   deviceSeed: keys.deviceSeed,

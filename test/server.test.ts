@@ -7,6 +7,7 @@ import { decodeVerifiedCard, encodeCard, issueCard } from '../src/protocol/card.
 import { b64, publicKey, randomBytes, signEd25519 } from '../src/protocol/crypto.ts';
 import { initTranscript, respTranscript, verifyDeviceSig } from '../src/protocol/handshake.ts';
 import { decodeVerifiedCert } from '../src/registry/certificate.ts';
+import { Mailbox } from '../src/mailbox/mailbox.ts';
 import { Registry } from '../src/registry/registry.ts';
 import { startServer } from '../src/server.ts';
 import { newIdentity, onion, type TestIdentity } from './helpers.ts';
@@ -16,9 +17,11 @@ const rootSeed = randomBytes(32);
 const deviceSeed = randomBytes(32);
 const registryKey = b64(publicKey(rootSeed));
 const nodeCard = issueCard(rootSeed, publicKey(deviceSeed), onion('s'), 'Supernó teste', Date.now());
-const registry = new Registry(new DatabaseSync(':memory:'), rootSeed, registryKey);
+const db = new DatabaseSync(':memory:');
+const registry = new Registry(db, rootSeed, registryKey);
+const mailbox = new Mailbox(db);
 const port = 20000 + Math.floor(Math.random() * 20000);
-const wss = await startServer({ port, registry, myCard: () => nodeCard, myCardEncoded: () => encodeCard(nodeCard), deviceSeed });
+const wss = await startServer({ port, registry, mailbox, myCard: () => nodeCard, myCardEncoded: () => encodeCard(nodeCard), deviceSeed });
 after(() => wss.close());
 
 /** Cliente que faz o handshake como o app (lado I) e expõe rpc(). */
@@ -97,4 +100,44 @@ test('RPC antes do handshake fecha a conexão', async () => {
   ws.send(JSON.stringify({ t: 'rpc', rid: '1', op: 'uname.check', args: { username: 'x' } }));
   const code = await new Promise<number>((r) => ws.once('close', (c) => r(c)));
   assert.equal(code, 4003);
+});
+
+test('mailbox: depositar para quem está offline, buscar e confirmar', async () => {
+  const alice = newIdentity(onion('m'), 'Alice');
+  const bob = newIdentity(onion('n'), 'Bob');
+  const a = await connect(alice);
+  const put = await a.rpc('mbox.put', { to: bob.card.root, id: 'msg-00000001', env: 'cifrado-1' });
+  assert.ok(put.ok, put.error);
+  assert.ok((await a.rpc('mbox.put', { to: bob.card.root, id: 'msg-00000001', env: 'cifrado-1' })).ok); // idempotente
+  assert.equal((await a.rpc('mbox.put', { to: alice.card.root, id: 'msg-00000002', env: 'x' })).ok, false);
+  a.ws.close();
+
+  const b = await connect(bob);
+  const got = await b.rpc('mbox.fetch', { limit: 10 });
+  assert.deepEqual(
+    got.result.envelopes.map((e: { id: string; from: string; env: string }) => [e.id, e.from, e.env]),
+    [['msg-00000001', alice.card.root, 'cifrado-1']],
+  );
+  assert.equal((await b.rpc('mbox.ack', { ids: ['msg-00000001'] })).result.removed, 1);
+  assert.equal((await b.rpc('mbox.fetch')).result.envelopes.length, 0);
+  b.ws.close();
+});
+
+test('pacotes de chaves: uso único, depois o de reserva', async () => {
+  const carol = newIdentity(onion('o'), 'Carol');
+  const dave = newIdentity(onion('p'), 'Dave');
+  const c = await connect(carol);
+  const r = await c.rpc('keys.put', { bundles: [{ kid: 1, bundle: 'b1' }, { kid: 2, bundle: 'b2' }], fallback: 'fb' });
+  assert.equal(r.result.count, 2);
+  c.ws.close();
+
+  const d = await connect(dave);
+  const res = [];
+  for (let i = 0; i < 4; i++) res.push((await d.rpc('keys.get', { root: carol.card.root })).result);
+  assert.deepEqual(
+    res.map((x) => [x.bundle, x.oneTime]),
+    [['b1', true], ['b2', true], ['fb', false], ['fb', false]],
+  );
+  assert.equal((await d.rpc('keys.get', { root: dave.card.root })).result, null);
+  d.ws.close();
 });

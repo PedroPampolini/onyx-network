@@ -4,6 +4,7 @@ import { decodeVerifiedCard, type IdentityCard } from './protocol/card.ts';
 import { b64, randomBytes, signEd25519, unb64 } from './protocol/crypto.ts';
 import { initTranscript, NONCE_BYTES, respTranscript, verifyDeviceSig } from './protocol/handshake.ts';
 import { log } from './log.ts';
+import { MailboxError, type Mailbox } from './mailbox/mailbox.ts';
 import { RegistryError, type Registry } from './registry/registry.ts';
 
 /**
@@ -11,17 +12,21 @@ import { RegistryError, type Registry } from './registry/registry.ts';
  *
  * 1) Handshake de identidade igual ao dos celulares (o supernó é sempre o lado R).
  * 2) Depois de autenticado, RPC:
- *      {"t":"rpc","rid":"<id>","op":"uname.check"|"uname.register"|"uname.lookup"|"uname.mine"|"log.sth"|"log.consistency","args":{...}}
+ *      {"t":"rpc","rid":"<id>","op":"<operação>","args":{...}}
+ *      cartório: uname.check | uname.register | uname.lookup | uname.mine | log.sth | log.consistency
+ *      mailbox:  mbox.put {to,id,env} | mbox.fetch {limit} | mbox.ack {ids} | keys.put {bundles,fallback} | keys.get {root} | keys.count
  *      {"t":"rpc-r","rid":"<id>","ok":true,"result":{...}}  |  {"t":"rpc-r","rid":"<id>","ok":false,"error":"..."}
  *    O supernó só sabe QUEM pediu (raiz autenticada) — não participa de E2EE.
  */
-const MAX_FRAME = 64 * 1024;
+// keys.put leva até 25 pacotes de ~2,5 KB; mbox.put até 64 KB de envelope.
+const MAX_FRAME = 512 * 1024;
 const HANDSHAKE_TIMEOUT_MS = 30_000;
-const RPC_PER_MINUTE = 30;
+const RPC_PER_MINUTE = 60;
 
 export type ServerDeps = {
   port: number;
   registry: Registry;
+  mailbox: Mailbox;
   myCard: () => IdentityCard;
   myCardEncoded: () => string;
   deviceSeed: Uint8Array;
@@ -134,14 +139,34 @@ class Connection {
         }
         case 'log.sth':
           return reply({ ok: true, result: reg.treeHead() });
+        case 'mbox.put':
+          return reply({ ok: true, result: this.deps.mailbox.put(peer.root, String(args.to ?? ''), String(args.id ?? ''), String(args.env ?? '')) });
+        case 'mbox.fetch':
+          return reply({ ok: true, result: { envelopes: this.deps.mailbox.fetch(peer.root, Number(args.limit ?? 50)) } });
+        case 'mbox.ack':
+          return reply({ ok: true, result: this.deps.mailbox.ack(peer.root, Array.isArray(args.ids) ? args.ids.map(String) : []) });
+        case 'keys.put':
+          return reply({
+            ok: true,
+            result: this.deps.mailbox.putKeys(
+              peer.root,
+              Array.isArray(args.bundles) ? (args.bundles as { kid: number; bundle: string }[]) : [],
+              typeof args.fallback === 'string' ? args.fallback : null,
+            ),
+          });
+        case 'keys.get':
+          return reply({ ok: true, result: this.deps.mailbox.takeKeys(String(args.root ?? '')) });
+        case 'keys.count':
+          return reply({ ok: true, result: { count: this.deps.mailbox.keyCount(peer.root), pending: this.deps.mailbox.pendingCount(peer.root) } });
         case 'log.consistency':
           return reply({ ok: true, result: reg.consistency(Number(args.first), Number(args.second ?? reg.size)) });
         default:
           return reply({ ok: false, error: 'operação desconhecida' });
       }
     } catch (e) {
-      const msg = e instanceof RegistryError ? e.message : 'erro interno';
-      if (!(e instanceof RegistryError)) log.error(`rpc ${String(j.op)}: ${(e as Error).stack}`);
+      const known = e instanceof RegistryError || e instanceof MailboxError;
+      const msg = known ? (e as Error).message : 'erro interno';
+      if (!known) log.error(`rpc ${String(j.op)}: ${(e as Error).stack}`);
       return reply({ ok: false, error: msg });
     }
   }
