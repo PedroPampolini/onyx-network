@@ -9,10 +9,11 @@ import { Text } from './Text';
  * Estados de entrega — refletem SOMENTE o que o app conseguiu verificar
  * (ver docs/decisions/0006-mensagens-offline.md).
  */
-export type DeliveryState = 'sending' | 'sent' | 'stored' | 'delivered' | 'read' | 'failed';
+export type DeliveryState = 'sending' | 'queued' | 'sent' | 'stored' | 'delivered' | 'read' | 'failed';
 
 const deliveryCopy: Record<DeliveryState, { label: string; icon?: IconName }> = {
   sending: { label: 'enviando…' },
+  queued: { label: 'na fila · nova tentativa automática' },
   sent: { label: 'enviada', icon: 'check' },
   stored: { label: 'guardada para entrega', icon: 'mailbox' },
   delivered: { label: 'entregue', icon: 'checks' },

@@ -81,6 +81,8 @@ internal class MailboxService(
   private val registryKey: () -> String?,
   private val events: PeerEvents,
   private val onStored: (root: String, ids: List<String>) -> Unit,
+  /** Depósito falhou (ex.: supernó offline): a mensagem continua na fila de saída. */
+  private val onDepositFailed: (root: String, ids: List<String>, reason: String) -> Unit,
 ) {
   private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "onyx-mailbox") }
   private val tasks = mutableListOf<ScheduledFuture<*>>()
@@ -102,7 +104,8 @@ internal class MailboxService(
   /** Mensagens (id, texto plano já serializado) que não chegaram direto ao destinatário. */
   fun deposit(root: String, msgs: List<Pair<String, ByteArray>>, reason: String) = exec.execute {
     val stored = mutableListOf<String>()
-    var lastError: String? = null
+    val failed = mutableListOf<String>()
+    var lastError = ""
     for ((id, plain) in msgs) {
       try {
         ensureSession(root)
@@ -111,9 +114,10 @@ internal class MailboxService(
         stored += id
       } catch (e: Exception) {
         lastError = e.message ?: e.javaClass.simpleName
-        events.onSendFailed(root, listOf(id), "não entregue ($reason) e mailbox falhou: $lastError")
+        failed += id
       }
     }
+    if (failed.isNotEmpty()) onDepositFailed(root, failed, "$reason; mailbox: $lastError")
     if (stored.isNotEmpty()) {
       events.log("${stored.size} mensagem(ns) guardada(s) no supernó para ${root.take(8)}…")
       onStored(root, stored)

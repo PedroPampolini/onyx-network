@@ -33,14 +33,24 @@ const fromRow = (r: Row): ChatMessage => ({
   error: r.error ?? undefined,
 });
 
-/** Carrega as últimas `limit` mensagens de cada conversa + contagem de não lidas. */
-export async function loadRecent(limit = 200): Promise<{ chats: Record<string, ChatMessage[]>; unread: Record<string, number> }> {
+/**
+ * Carrega as últimas `limit` mensagens de cada conversa + contagem de não lidas.
+ * `pendingOutbox`: ids ainda na fila de saída nativa — continuam "na fila" (o nó tenta de novo
+ * sozinho). Mensagens "enviando/na fila" que NÃO estão mais lá e não tiveram confirmação viram "falhou".
+ */
+export async function loadRecent(
+  limit = 200,
+  pendingOutbox: Set<string> = new Set(),
+): Promise<{ chats: Record<string, ChatMessage[]>; unread: Record<string, number> }> {
   const db = await secureDb();
-  // Mensagens "enviando" de uma sessão anterior nunca foram confirmadas: o app não
-  // sabe se chegaram, então viram "falhou" (o usuário pode reenviar).
-  await db.runAsync(
-    "UPDATE messages SET state = 'failed', error = 'app fechado antes da confirmação' WHERE state = 'sending'",
-  );
+  const open = await db.getAllAsync<{ id: string }>("SELECT id FROM messages WHERE state IN ('sending', 'queued')");
+  for (const { id } of open) {
+    if (pendingOutbox.has(id)) {
+      await db.runAsync("UPDATE messages SET state = 'queued' WHERE id = ?", id);
+    } else {
+      await db.runAsync("UPDATE messages SET state = 'failed', error = 'sem confirmação de entrega' WHERE id = ?", id);
+    }
+  }
   const rows = await db.getAllAsync<Row>(
     `SELECT * FROM (
        SELECT *, ROW_NUMBER() OVER (PARTITION BY peer_root ORDER BY at DESC) AS rn FROM messages

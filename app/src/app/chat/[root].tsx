@@ -201,6 +201,8 @@ export default function ChatScreen() {
                     ? 'toque para reenviar'
                     : m.state === 'stored'
                       ? 'no supernó'
+                      : m.state === 'queued'
+                        ? undefined
                       : m.rttMs != null
                       ? `${(m.rttMs / 1000).toFixed(1)} s`
                       : undefined

@@ -1,6 +1,6 @@
 import { AppState } from 'react-native';
 
-import { OnyxTor, type E2eeEvent, type NodeState, type PeerEvent } from '../../../modules/onyx-tor';
+import { OnyxTor, type E2eeEvent, type InboundMessage, type NodeState, type PeerEvent } from '../../../modules/onyx-tor';
 import { contactsStore } from '../contacts/useContacts';
 import {
   deleteMessage,
@@ -85,7 +85,8 @@ let initialized = false;
 let historyPromise: Promise<void> | null = null;
 
 function loadHistory() {
-  historyPromise ??= loadRecent()
+  const pending = new Set(OnyxTor?.outboxIds() ?? []);
+  historyPromise ??= loadRecent(200, pending)
     .then(({ chats, unread }) => {
       // Mescla com o que chegou enquanto o banco abria (evento antes do load).
       set((s) => {
@@ -126,7 +127,19 @@ function init() {
     const who = e.name || (e.root ? contactsStore.byRoot(e.root)?.name : null) || e.root?.slice(0, 8) || '?';
     pushLog(`peer ${who}: ${e.state}${e.detail ? ` (${e.detail})` : ''}`);
   });
-  OnyxTor.addListener('onMessage', async (m) => {
+  OnyxTor.addListener('onMessage', (m) => {
+    handleInbound(m).catch((e) => pushLog(`erro ao receber mensagem: ${String(e)}`));
+  });
+  // Mensagens que chegaram mas não foram gravadas (ex.: o app morreu no meio): reentrega.
+  loadHistory().then(() => {
+    for (const m of OnyxTor?.pendingInbound() ?? []) handleInbound(m).catch(() => {});
+  });
+
+  OnyxTor.addListener('onQueued', (q) => {
+    for (const id of q.ids) patchMessage(q.root, id, { state: 'queued', error: q.reason });
+  });
+
+  async function handleInbound(m: InboundMessage) {
     // Remetente já foi autenticado pelo handshake: desconhecido vira "pedido de mensagem".
     let status = 'request';
     try {
@@ -136,6 +149,7 @@ function init() {
     }
     if (status === 'blocked') {
       pushLog(`mensagem de contato bloqueado ignorada (${m.name || m.root.slice(0, 8)})`);
+      OnyxTor?.ackInbound([m.id]);
       return;
     }
     const msg: ChatMessage = { id: m.id, direction: 'in', text: m.text, at: m.receivedAt };
@@ -143,13 +157,14 @@ function init() {
     let isNew = true;
     try {
       isNew = await insertMessage(m.root, msg, seen);
+      OnyxTor?.ackInbound([m.id]); // gravada (ou já existia): pode sair da fila de entrada nativa
     } catch (e) {
-      persistError(e);
+      persistError(e); // não confirma: será reentregue na próxima abertura
     }
     if (!isNew) return; // duplicata (reenvio após reinício)
     updateMessages(m.root, (ms) => (ms.some((x) => x.id === m.id) ? ms : [...ms, msg]));
     if (!seen) set((s) => ({ unread: { ...s.unread, [m.root]: (s.unread[m.root] ?? 0) + 1 } }));
-  });
+  }
   OnyxTor.addListener('onDelivery', (d) => {
     // rttMs < 0: recibo que veio pela mailbox (sem medição de ida e volta).
     patchMessage(d.root, d.id, { state: 'delivered', rttMs: d.rttMs >= 0 ? d.rttMs : undefined, error: undefined });

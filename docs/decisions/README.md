@@ -21,6 +21,7 @@ Status possíveis: `proposta`, `aceita`, `substituída por NNNN`.
 | [0014](0014-supernode-dev-local.md) | Supernó em desenvolvimento: local no PC, sem Docker, Tor do sistema | aceita |
 | [0015](0015-username-cartorio.md) | @username: cartório, log de transparência, QR com tudo, minúsculas | aceita |
 | [0016](0016-mailbox-supernode.md) | Mensagens offline: supernó como mailbox, pacotes de chaves, recibos (Fase 4a) | aceita |
+| [0017](0017-filas-duraveis.md) | Filas duráveis: saída com novas tentativas automáticas, entrada até gravar | aceita |
 
 Respostas às "decisões em aberto" da [especificação](../../especificacao_rede_social_descentralizada_tor.md#9-decisões-ainda-em-aberto)
 estão distribuídas nesses ADRs.

@@ -13,5 +13,9 @@
     pronta para a Play Store), opção "só no Wi-Fi" e "só carregando".
 - Limites padrão (configuráveis): 200 MB de mailbox, 14 dias de retenção.
 
+## Atualização 2026-11-26
+O proprietário decidiu **adiar o "nó sempre ativo"**. No lugar, a Fase 4 trouxe filas duráveis com novas tentativas
+automáticas enquanto o app estiver aberto ([0017](0017-filas-duraveis.md)).
+
 ## A validar na Fase 0
 Consumo de bateria/dados/memória com Tor ligado 1 h, 8 h e 24 h; comportamento sob Doze e restrições do fabricante.

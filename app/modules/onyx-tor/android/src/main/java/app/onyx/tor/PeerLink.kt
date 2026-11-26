@@ -126,20 +126,23 @@ internal class PeerHub(
     dial(root, onion, attempt = 1)
   }
 
-  fun send(root: String, onion: String, text: String): String {
-    val id = UUID.randomUUID().toString()
+  /**
+   * Tenta entregar uma mensagem da fila durável (OutboxScheduler). Idempotente por id: se ela já
+   * está na fila interna ou aguardando ack, não faz nada. O destino descarta duplicatas pelo id.
+   */
+  fun sendExisting(root: String, onion: String, id: String, body: ByteArray) {
     val now = System.currentTimeMillis()
-    val body = JSONObject().put("text", text.take(Wire.MAX_TEXT_CHARS)).put("ts", now).toString().toByteArray(Charsets.UTF_8)
-    sentAt[id] = now
+    if (inFlight.containsKey(id)) return
+    outbox[root]?.let { q -> if (synchronized(q) { q.any { it.id == id } }) return }
+    sentAt.putIfAbsent(id, now)
     val failedAt = recentFailure[root]
     if (!sessions.containsKey(root) && failedAt != null && now - failedAt < RECENT_FAILURE_MS) {
       // Destino falhou há pouco: vai direto para a mailbox em vez de esperar ~2 min de tentativas.
       events.onUndeliverable(root, listOf(id to body), "destinatário offline")
-      return id
+      return
     }
     outbox.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }.add(Outgoing(id, body))
     if (sessions.containsKey(root)) flush(root) else dial(root, onion, attempt = 1)
-    return id
   }
 
   fun hasE2eeSession(root: String): Boolean = e2ee.hasSession(root)

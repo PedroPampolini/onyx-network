@@ -18,7 +18,7 @@ sem ele, QR code e conversas continuam funcionando. Testado num Galaxy S24+ e nu
 | 1 — Identidade e conexão | Frase BIP-39 → chave raiz, cartão assinado (QR), handshake mútuo, contatos, pedidos de mensagem | ✅ concluída · [fase-1.md](fase-1.md) |
 | 2 — Mensageria direta | Histórico cifrado (SQLCipher), E2EE libsignal, estados de entrega, reenvio | ✅ concluída · [fase-2.md](fase-2.md) |
 | 3 — Username e descoberta | Supernó TypeScript, cartório de `@username`, log de transparência, busca com cache, remover/bloquear contatos | ✅ concluída · [fase-3.md](fase-3.md) (restauração do @ pela frase ainda não testada) |
-| 4 — Mensagens offline | Mailboxes, execução em 2º plano | 🛠️ 4a concluída (supernó como mailbox); fila de saída em andamento · [fase-4.md](fase-4.md) |
+| 4 — Mensagens offline | Mailboxes, execução em 2º plano | 🛠️ 4a concluída (supernó como mailbox); filas duráveis implementadas, aguardando teste · [fase-4.md](fase-4.md) |
 | 5 — Rede social | Perfis, seguidores, feed, posts públicos/privados | planejada · [roadmap.md](roadmap.md#fase-5) |
 | 6 — Conta portátil | Backup cifrado, vários aparelhos por conta | planejada · [roadmap.md](roadmap.md#fase-6--conta-portátil) |
 | 7 — Supernó em produção | Docker, VPS, busca indexada, camada de armazenamento | planejada |
@@ -56,25 +56,26 @@ app/                                  App Android (Expo SDK 58, React Native 0.8
       OnyxNode.kt                     Orquestra Tor, Onion Service, identidade, E2EE
       PeerLink.kt                     Protocolo de rede (handshake, bundle, msg/ack/nack, entrega confiável)
       Mailbox.kt, MailboxEnvelope.kt  Supernó como mailbox (RPC nativo, depósito, busca, recibos, chaves)
+      Outbox.kt                       Filas duráveis (saída com novas tentativas, entrada até gravar)
       KeyVault.kt                     Segredos cifrados pelo Android Keystore
       identity/                       BIP-39, Ed25519, cartão, handshake, certificado de @ e log (Merkle)
       e2ee/                           libsignal: SignalStore, E2ee, padding
-    android/src/test/                 32 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox)
+    android/src/test/                 35 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox, filas)
 docs/                                 Este status, roadmap, fases, ADRs, design system, desenvolvimento
 protocol/test-vectors/v1.json         Vetores do protocolo (gerados pelo supernó, conferidos pelo Kotlin)
 ../Onyx-Backend/                      Supernó Node/TS (git próprio): Tor, handshake, cartório, log — ver README de lá
 ```
 
 ## Decisões
-Todas em [decisions/](decisions/README.md) (ADRs 0001–0016). As respostas do proprietário às "decisões em aberto"
+Todas em [decisions/](decisions/README.md) (ADRs 0001–0017). As respostas do proprietário às "decisões em aberto"
 da especificação estão nesses ADRs.
 
 ## Pendências técnicas conhecidas
 Não bloqueiam, mas precisam ser tratadas antes de produção:
 - **Revisão de segurança externa** do handshake (ADR 0011) e da integração libsignal (ADR 0013).
 - **Rotação** da signed prekey e da Kyber prekey (hoje fixas, id 1).
-- **Execução em segundo plano** (Foreground Service) — o nó só vive com o app aberto (ADR 0007).
-- **Fila durável nativa** de mensagens recebidas (hoje o banco é escrito pela camada JS).
+- **Execução em segundo plano** (Foreground Service) — adiada por decisão do proprietário; o nó só vive com o app
+  aberto (ADR 0007, 0017).
 - **Backup cifrado** de contatos/histórico para trocar de celular (ADR 0009) — hoje restaurar a frase recupera só a
   identidade.
 - **Multiaparelho** (endereço Signal fixo no aparelho 1).

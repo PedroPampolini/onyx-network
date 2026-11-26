@@ -68,6 +68,8 @@ export type FrameEvent = { root: string; frame: string };
 export type SendFailedEvent = { root: string; ids: string[]; reason: string };
 /** Mensagens guardadas numa mailbox para entrega posterior (destinatário offline). */
 export type StoredEvent = { root: string; ids: string[]; via: 'supernode' };
+/** Ainda não entregue nem guardado: fica na fila de saída e tenta de novo sozinho (ADR 0017). */
+export type QueuedEvent = { root: string; ids: string[]; reason: string };
 /** Estado da criptografia ponta a ponta com um contato. */
 export type E2eeState = 'negotiating' | 'ready' | 'error' | 'identity-changed';
 export type E2eeEvent = { root: string; state: E2eeState; detail?: string | null };
@@ -80,6 +82,7 @@ type OnyxTorEvents = {
   onPeer(evt: PeerEvent): void;
   onSendFailed(evt: SendFailedEvent): void;
   onStored(evt: StoredEvent): void;
+  onQueued(evt: QueuedEvent): void;
   onE2ee(evt: E2eeEvent): void;
   onFrame(evt: FrameEvent): void;
   onLog(evt: LogEvent): void;
@@ -100,6 +103,12 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   setSupernode(onion: string | null, registryKey: string | null): void;
   /** Busca agora as mensagens guardadas na mailbox. */
   fetchMailbox(): void;
+  /** Ids ainda na fila de saída nativa. */
+  outboxIds(): string[];
+  /** Mensagens recebidas que o app ainda não confirmou ter gravado (reentrega após o app morrer). */
+  pendingInbound(): InboundMessage[];
+  /** Confirma que essas mensagens recebidas já estão no banco. */
+  ackInbound(ids: string[]): void;
   /** Chave pública do cartório de @username (null desliga a verificação). */
   setRegistryKey(key: string | null): void;
   /** Guarda o certificado do próprio @username (confere assinatura e identidade). */

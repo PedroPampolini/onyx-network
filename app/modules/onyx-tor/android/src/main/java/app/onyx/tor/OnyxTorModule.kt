@@ -17,7 +17,7 @@ class OnyxTorModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("OnyxTor")
 
-    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onStored", "onE2ee", "onFrame", "onLog")
+    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onStored", "onQueued", "onE2ee", "onFrame", "onLog")
 
     // ---------------------------------------------------------- identidade
 
@@ -54,6 +54,7 @@ class OnyxTorModule : Module() {
       n.stop()
       n.identity.wipe()
       n.wipeE2ee()
+      n.wipeQueues()
       n.invalidateCard()
     }
 
@@ -92,6 +93,21 @@ class OnyxTorModule : Module() {
       val n = requireNode()
       n.registryKey = key?.takeIf { it.isNotBlank() }
       n.supernodeOnion = onion?.let { Wire.normalizeOnion(it) }
+    }
+
+    /** Ids ainda na fila de saída (para reconciliar estados ao abrir o app). */
+    Function("outboxIds") {
+      requireNode().outboxIds()
+    }
+
+    /** Mensagens recebidas que o app ainda não confirmou ter gravado no banco. */
+    Function("pendingInbound") {
+      requireNode().pendingInbound()
+    }
+
+    /** O app gravou essas mensagens no banco: podem sair da fila de entrada. */
+    Function("ackInbound") { ids: List<String> ->
+      node?.ackInbound(ids)
     }
 
     /** Busca mensagens guardadas na mailbox agora. */

@@ -3,8 +3,9 @@
 | Etapa | Conteúdo | Estado |
 |---|---|---|
 | 4a | Supernó como mailbox; iniciar conversa com quem está offline; recibos de entrega | ✅ testada — [ADR 0016](decisions/0016-mailbox-supernode.md) |
-| 4b | Contatos aceitos como mailbox (opt-in) | planejada |
-| 4c | Nó sempre ativo (Foreground Service), fila nativa durável, medir bateria | planejada |
+| 4c | Filas duráveis: saída com novas tentativas automáticas, entrada até gravar | 🛠️ implementada, aguardando teste — [ADR 0017](decisions/0017-filas-duraveis.md) |
+| 4b | Contatos aceitos como mailbox (opt-in, .onion separado, tokens de depósito) | planejada |
+| — | Nó sempre ativo (Foreground Service) | adiado por decisão do proprietário |
 
 ## 4a — o que entrou
 **Supernó:** `mbox.put/fetch/ack`, `keys.put/get/count`, limpeza de vencidos a cada hora, limites por destinatário e
@@ -30,6 +31,17 @@ ao voltar para o app.
    busca `@` (ou QR) e mande uma mensagem. Abra B: chega como **pedido de mensagem**, com nome/`@` verificados.
 6. **Supernó desligado:** com B fechado e o supernó parado, a mensagem de A deve terminar em "falhou" (toque para
    reenviar depois).
+
+## Roteiro de teste (fila de saída — 4c)
+1. Instale o APK novo nos dois aparelhos (nativo mudou).
+2. **Supernó fora do ar + destino offline:** pare o supernó, feche o app em B, mande 2 mensagens de A.
+   Esperado: "na fila · nova tentativa automática" (não "falhou").
+3. Suba o supernó de novo (`npm start`). Em até ~2 min (ou na hora, quando a conexão com o supernó abrir), as
+   mensagens de A viram "guardada para entrega · no supernó". Abra B: chegam; em A viram "entregue".
+4. **Fila sobrevive ao fechar:** repita o passo 2, feche e reabra o app em A: as mensagens continuam "na fila"
+   e saem quando o supernó voltar.
+5. **Destino volta direto:** com o supernó parado e B fechado, mande de A; abra B — quando B conectar em A, a fila
+   entrega direto (sem supernó).
 
 ## Medir
 - Tempo até a mensagem aparecer em B depois de abrir o app.

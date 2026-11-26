@@ -78,6 +78,11 @@ internal class OnyxNode(
   }
   @Volatile private var mailbox: MailboxService? = null
 
+  /** Filas duráveis (saída com novas tentativas; entrada até o JS gravar) — ADR 0017. */
+  private val queueVault = KeyVault(context, "onyx_queue")
+  private val queue = DurableQueue(queueVault)
+  private val outbox = OutboxScheduler(queue, { hub }, this).also { it.start() }
+
   private var torService: TorService? = null
   private var server: PeerServer? = null
   @Volatile private var hub: PeerHub? = null
@@ -155,9 +160,33 @@ internal class OnyxNode(
     cachedCard = null
   }
 
+  /**
+   * Coloca a mensagem na fila durável e tenta entregar. Funciona mesmo com o nó ainda subindo:
+   * a mensagem sai quando ele ficar pronto. Retorna o id da mensagem.
+   */
   fun send(root: String, onionInput: String, text: String): String {
     val peerOnion = Wire.normalizeOnion(onionInput) ?: throw IllegalArgumentException("endereço .onion v3 inválido")
-    return requireHub().send(root, peerOnion, text)
+    val id = java.util.UUID.randomUUID().toString()
+    val now = System.currentTimeMillis()
+    val body = org.json.JSONObject().put("text", text.take(Wire.MAX_TEXT_CHARS)).put("ts", now).toString().toByteArray(Charsets.UTF_8)
+    outbox.enqueue(DurableQueue.Out(id, root, peerOnion, body, now))
+    return id
+  }
+
+  /** Ids ainda na fila de saída (nem entregues, nem guardados numa mailbox). */
+  fun outboxIds(): List<String> = queue.allOut().map { it.id }
+
+  /** Mensagens recebidas que o JS ainda não confirmou ter gravado. */
+  fun pendingInbound(): List<Map<String, Any?>> = queue.allIn()
+
+  fun ackInbound(ids: List<String>) = ids.forEach(queue::removeIn)
+
+  /** Ao apagar a identidade, as filas também somem. */
+  fun wipeQueues() = queueVault.clear()
+
+  private fun queued(root: String, ids: List<String>, reason: String) {
+    ids.forEach(outbox::released)
+    emit("onQueued", mapOf("root" to root, "ids" to ids, "reason" to reason))
   }
 
   /** Cartão assinado deste aparelho (exige o nó pronto, pois inclui o .onion). */
@@ -224,10 +253,16 @@ internal class OnyxNode(
       // Conectar a .onion com bootstrap incompleto pode demorar muito; esperamos os 100%.
       waitForBootstrap(control)
       val secs = (System.currentTimeMillis() - startedAt) / 1000.0
-      mailbox = MailboxService(supernodeLink, ::e2ee, this, { hub }, { registryKey }, this) { root, ids ->
-        emit("onStored", mapOf("root" to root, "ids" to ids, "via" to "supernode"))
-      }.also { it.start() }
+      mailbox = MailboxService(
+        supernodeLink, ::e2ee, this, { hub }, { registryKey }, this,
+        onStored = { root, ids ->
+          ids.forEach(outbox::done)
+          emit("onStored", mapOf("root" to root, "ids" to ids, "via" to "supernode"))
+        },
+        onDepositFailed = { root, ids, reason -> queued(root, ids, reason) },
+      ).also { it.start() }
       setStatus("ready", "pronto em %.1f s".format(secs))
+      outbox.retrySoon() // mensagens enviadas enquanto o nó estava desligado
     } catch (e: Exception) {
       setStatus("error", e.message ?: e.javaClass.simpleName)
     }
@@ -278,20 +313,29 @@ internal class OnyxNode(
   // ---------------------------------------------------------- PeerEvents
 
   override fun onInboundMessage(peer: PeerId, id: String, text: String, ts: Long) {
-    emit("onMessage", mapOf(
+    val record = mapOf(
       "id" to id, "root" to peer.root, "onion" to peer.onion, "name" to peer.name, "username" to peer.username, "text" to text,
       "sentAt" to ts.toDouble(), "receivedAt" to System.currentTimeMillis().toDouble(),
-    ))
+    )
+    queue.putIn(id, record) // durável até o JS confirmar (ackInbound)
+    emit("onMessage", record)
   }
 
   override fun onDelivered(root: String, id: String, rttMs: Long) {
+    outbox.done(id)
     emit("onDelivery", mapOf("root" to root, "id" to id, "rttMs" to rttMs.toDouble()))
   }
 
   override fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?, username: String?) {
     if (supernodeLink.isSupernode(root)) {
       if (state == "failed") supernodeLink.failAll("supernó offline")
-      if (state == "open") mailbox?.fetchSoon()
+      if (state == "open") {
+        mailbox?.fetchSoon()
+        outbox.retrySoon() // supernó voltou: o que falhou no depósito tenta de novo
+      }
+    } else if (root != null && state == "open") {
+      if (!onion.isNullOrEmpty()) queue.updateOnion(root, onion)
+      outbox.retrySoon(root) // a pessoa voltou: entrega direta do que estava na fila
     }
     emit("onPeer", mapOf("root" to root, "onion" to onion, "name" to name, "username" to username, "state" to state, "detail" to detail))
   }
@@ -306,6 +350,7 @@ internal class OnyxNode(
   }
 
   override fun onSendFailed(root: String, ids: List<String>, reason: String) {
+    ids.forEach(outbox::done) // falha definitiva (ex.: cifra) ou validade vencida
     emit("onSendFailed", mapOf("root" to root, "ids" to ids, "reason" to reason))
   }
 
@@ -314,7 +359,8 @@ internal class OnyxNode(
     if (m != null && supernodeLink.configured && !supernodeLink.isSupernode(root)) {
       m.deposit(root, msgs, reason)
     } else {
-      onSendFailed(root, msgs.map { it.first }, reason)
+      // Sem mailbox: continua na fila e tenta a entrega direta de novo mais tarde.
+      queued(root, msgs.map { it.first }, reason)
     }
   }
 
