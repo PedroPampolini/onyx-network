@@ -125,7 +125,33 @@ Evolução planejada para uma arquitetura distribuída:
 - Pré-requisito: definir como vários cartórios convivem sem quebrar a unicidade do `@username` (ex.: um cartório
   principal com espelhos do log, ou cartórios federados com namespaces) — decidir antes de implementar.
 
-## Depois do MVP
-- Backup cifrado do histórico e multiaparelho (ADR 0009).
-- Mover o supernó para VPS (Oracle Free Tier / Hetzner) com Docker Compose (ADR 0004).
-- Revisão de segurança externa; publicação (Play Store e/ou F-Droid); iOS.
+## Depois do MVP — fases 6 a 9
+Organização aprovada pelo proprietário em 2026-11-24. O MVP termina na Fase 5.
+
+### Fase 6 — Conta portátil
+Trocar de celular sem perder nada (ADR 0009).
+- Backup cifrado de contatos e histórico (chave derivada da frase), guardado no supernó e/ou exportado em arquivo.
+- Vários aparelhos na mesma identidade: a raiz assina uma chave por aparelho; vincular aparelho novo por QR;
+  revogação. Sessões Signal por aparelho (hoje o endereço é fixo no aparelho 1).
+- Testar a recuperação do `@username` ao restaurar a frase.
+
+### Fase 7 — Supernó em produção
+- Docker Compose (supernó + Tor em containers; `TOR_MODE=external` já existe) e VPS (Oracle Free Tier / Hetzner).
+- Busca indexada ([seção acima](#busca-de-usuários-indexada-futuro)).
+- Camada de armazenamento (`RegistryStore`) — passo 1 do [supernó distribuído](#supernó-distribuído-o-que-falta-no-backend-análise-de-2026-11-24).
+- Backup das chaves do cartório; monitoramento básico.
+
+### Fase 8 — Segurança para lançamento
+- Revisão de segurança externa (handshake ADR 0011, integração libsignal ADR 0013, cartório ADR 0015).
+- Rotação da signed prekey e da Kyber prekey.
+- Fofoca de tree heads entre aparelhos; antiabuso no registro de `@` (prova de trabalho) e na busca.
+- Modelo de ameaça documentado (o que está e o que não está protegido).
+
+### Fase 9 — Publicação
+- Play Store e/ou F-Droid: justificativa do Foreground Service, revisão de bateria e permissões, política de privacidade.
+- Build de release assinado, atualização do `tor-android`, lint.
+
+### Depois
+- Vários supernós distribuídos (líder/réplicas, Merkle persistente, modelo de vários cartórios, lista distribuída e
+  failover no app).
+- iOS (reimplementar o módulo nativo).

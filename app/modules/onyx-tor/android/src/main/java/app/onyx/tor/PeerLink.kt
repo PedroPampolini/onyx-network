@@ -33,11 +33,14 @@ import java.util.concurrent.TimeUnit
  *      {"t":"msg","id":"<uuid>","ty":2|3,"ct":"<b64>"}     conteúdo: {"text","ts"} com padding
  *      {"t":"ack","id":"<uuid>"}
  *      {"t":"nack","id":"<uuid>","reason":"..."}            destino não conseguiu decifrar
+ *    Conteúdo cifrado: {"text","ts"} (mensagem) ou {"k":"rcpt","ids":[...]} (recibo de entrega).
+ * 4) Destino inalcançável: as mensagens vão para a mailbox (MailboxService, ADR 0016).
  *
  * O transporte do Tor continua por baixo (defesa em profundidade).
  */
 internal object Wire {
-  const val MAX_FRAME_CHARS = 64 * 1024
+  // Respostas do supernó (mbox.fetch) podem ter ~400 KB. O texto de cada mensagem continua limitado.
+  const val MAX_FRAME_CHARS = 1024 * 1024
   const val MAX_TEXT_CHARS = 4000
   private val ONION = Regex("^[a-z2-7]{56}$")
 
@@ -61,6 +64,8 @@ internal interface PeerEvents {
   fun onDelivered(root: String, id: String, rttMs: Long)
   fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?, username: String? = null)
   fun onSendFailed(root: String, ids: List<String>, reason: String)
+  /** Mensagens (id, conteúdo) que não chegaram direto: o nó tenta a mailbox (ADR 0016). */
+  fun onUndeliverable(root: String, msgs: List<Pair<String, ByteArray>>, reason: String)
   fun onE2ee(root: String, state: String, detail: String?)
   /** Frame de tipo não tratado aqui (ex.: respostas "rpc-r" do supernó) — repassado ao JS. */
   fun onFrame(root: String, frame: JSONObject)
@@ -98,6 +103,8 @@ internal class PeerHub(
   private val bundleRequested = ConcurrentHashMap<String, Long>()
   private val dialing = ConcurrentHashMap<String, Boolean>()
   private val sentAt = ConcurrentHashMap<String, Long>()
+  /** root -> quando a última tentativa de conexão direta falhou (evita esperar de novo). */
+  private val recentFailure = ConcurrentHashMap<String, Long>()
   private val seenIds = Collections.synchronizedSet(LinkedHashSet<String>())
   private val scheduler = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "onyx-peers") }
   /** Toda operação Signal roda aqui, em ordem (o ratchet muda a cada mensagem). */
@@ -124,6 +131,12 @@ internal class PeerHub(
     val now = System.currentTimeMillis()
     val body = JSONObject().put("text", text.take(Wire.MAX_TEXT_CHARS)).put("ts", now).toString().toByteArray(Charsets.UTF_8)
     sentAt[id] = now
+    val failedAt = recentFailure[root]
+    if (!sessions.containsKey(root) && failedAt != null && now - failedAt < RECENT_FAILURE_MS) {
+      // Destino falhou há pouco: vai direto para a mailbox em vez de esperar ~2 min de tentativas.
+      events.onUndeliverable(root, listOf(id to body), "destinatário offline")
+      return id
+    }
     outbox.getOrPut(root) { Collections.synchronizedList(mutableListOf()) }.add(Outgoing(id, body))
     if (sessions.containsKey(root)) flush(root) else dial(root, onion, attempt = 1)
     return id
@@ -172,8 +185,7 @@ internal class PeerHub(
     val batch = synchronized(queue) { queue.toList().also { queue.clear() } }
     for (m in batch) {
       if (m.sends >= MAX_SENDS) {
-        sentAt.remove(m.id)
-        events.onSendFailed(root, listOf(m.id), "sem confirmação depois de ${m.sends} tentativas")
+        events.onUndeliverable(root, listOf(m.id to m.plaintext), "sem confirmação depois de ${m.sends} tentativas")
         continue
       }
       try {
@@ -262,10 +274,11 @@ internal class PeerHub(
           events.onPeerState(root, onion, null, "retrying", "$reason — nova tentativa em ${delay}s")
           scheduler.schedule({ dial(root, onion, attempt + 1) }, delay, TimeUnit.SECONDS)
         } else {
-          val ids = outbox.remove(root)?.map { it.id }.orEmpty()
+          val msgs = outbox.remove(root)?.let { q -> synchronized(q) { q.map { it.id to it.plaintext } } }.orEmpty()
           rawOutbox.remove(root)
+          recentFailure[root] = System.currentTimeMillis()
           events.onPeerState(root, onion, null, "failed", reason)
-          if (ids.isNotEmpty()) events.onSendFailed(root, ids, reason)
+          if (msgs.isNotEmpty()) events.onUndeliverable(root, msgs, reason)
         }
       }
     }
@@ -329,6 +342,7 @@ internal class PeerHub(
 
   private fun register(session: Session, how: String) {
     val root = session.peer.root
+    recentFailure.remove(root)
     sessions.put(root, session)?.takeIf { it !== session }?.close?.invoke()
     events.onPeerState(root, session.peer.onion, session.peer.name, "open", "autenticado ($how)", session.peer.username)
     if (e2ee.hasSession(root)) events.onE2ee(root, "ready", null)
@@ -391,6 +405,12 @@ internal class PeerHub(
             val plain = e2ee.decrypt(root, json.getInt("ty"), json.getString("ct"))
             val body = JSONObject(String(plain, Charsets.UTF_8))
             session.send(JSONObject().put("t", "ack").put("id", id).toString())
+            if (body.optString("k") == "rcpt") {
+              // Recibo de entrega de mensagens que foram pela mailbox.
+              val ids = body.optJSONArray("ids")
+              if (ids != null) for (i in 0 until ids.length()) events.onDelivered(root, ids.getString(i), -1)
+              return@execute
+            }
             if (!remember(id)) return@execute // duplicata — confirma de novo, mas não exibe
             events.onE2ee(root, "ready", null)
             events.onInboundMessage(session.peer, id, body.optString("text").take(Wire.MAX_TEXT_CHARS), body.optLong("ts"))
@@ -427,7 +447,8 @@ internal class PeerHub(
     }
   }
 
-  private fun remember(id: String): Boolean = synchronized(seenIds) {
+  /** false = id já visto (duplicata). Compartilhado com a mailbox. */
+  internal fun remember(id: String): Boolean = synchronized(seenIds) {
     if (!seenIds.add(id)) return false
     if (seenIds.size > 2000) seenIds.iterator().let { it.next(); it.remove() }
     true
@@ -442,6 +463,8 @@ internal class PeerHub(
     /** Reenvios por falta de ack antes de desistir. */
     const val MAX_SENDS = 5
     const val ACK_TIMEOUT_S = 25L
+    /** Depois de falhar a conexão direta, novas mensagens vão direto para a mailbox por este tempo. */
+    const val RECENT_FAILURE_MS = 3 * 60_000L
     private val RESERVED_TYPES = setOf("hello", "welcome", "auth", "bundle-req", "bundle", "msg", "ack", "nack")
   }
 }

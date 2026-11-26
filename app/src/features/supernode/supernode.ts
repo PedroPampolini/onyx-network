@@ -20,8 +20,9 @@ const raw = (Constants.expoConfig?.extra as { supernode?: Partial<SupernodeConfi
 export const supernode: SupernodeConfig | null =
   raw?.onion && raw?.registryKey && /^[a-z2-7]{56}$/.test(raw.onion) ? { onion: raw.onion, registryKey: raw.registryKey } : null;
 
-// O nativo precisa da chave do cartório para verificar @username em cartões (inclusive offline, via QR).
-OnyxTor?.setRegistryKey(supernode?.registryKey ?? null);
+// O nativo precisa da chave do cartório (verificar @username em cartões, inclusive offline via QR)
+// e do .onion do supernó (mailbox para mensagens a quem está offline — ADR 0016).
+OnyxTor?.setSupernode(supernode?.onion ?? null, supernode?.registryKey ?? null);
 
 export type SupernodeStatus = 'unconfigured' | 'idle' | 'connecting' | 'online' | 'offline';
 

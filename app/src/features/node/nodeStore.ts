@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+
 import { OnyxTor, type E2eeEvent, type NodeState, type PeerEvent } from '../../../modules/onyx-tor';
 import { contactsStore } from '../contacts/useContacts';
 import {
@@ -149,7 +151,16 @@ function init() {
     if (!seen) set((s) => ({ unread: { ...s.unread, [m.root]: (s.unread[m.root] ?? 0) + 1 } }));
   });
   OnyxTor.addListener('onDelivery', (d) => {
-    patchMessage(d.root, d.id, { state: 'delivered', rttMs: d.rttMs, error: undefined });
+    // rttMs < 0: recibo que veio pela mailbox (sem medição de ida e volta).
+    patchMessage(d.root, d.id, { state: 'delivered', rttMs: d.rttMs >= 0 ? d.rttMs : undefined, error: undefined });
+  });
+  OnyxTor.addListener('onStored', (st) => {
+    for (const id of st.ids) patchMessage(st.root, id, { state: 'stored', error: undefined });
+  });
+
+  // Ao voltar para o app, busca o que chegou na mailbox enquanto estava fora.
+  AppState.addEventListener('change', (s) => {
+    if (s === 'active') OnyxTor?.fetchMailbox();
   });
   OnyxTor.addListener('onSendFailed', (f) => {
     for (const id of f.ids) patchMessage(f.root, id, { state: 'failed', error: f.reason });

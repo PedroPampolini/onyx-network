@@ -66,8 +66,17 @@ internal class OnyxNode(
   @Volatile private var startedAt = 0L
   @Volatile private var cachedCard: IdentityCard? = null
 
-  /** Chave pública do cartório de @username (vem do app.json via JS). */
+  /** Chave pública do cartório de @username = raiz do supernó (vem do app.json via JS). */
   @Volatile var registryKey: String? = null
+  /** .onion do supernó (sem sufixo). Junto com registryKey, liga a mailbox (ADR 0016). */
+  @Volatile var supernodeOnion: String? = null
+
+  private val supernodeLink = SupernodeLink({ hub }) {
+    val o = supernodeOnion
+    val k = registryKey
+    if (o != null && k != null) o to k else null
+  }
+  @Volatile private var mailbox: MailboxService? = null
 
   private var torService: TorService? = null
   private var server: PeerServer? = null
@@ -112,6 +121,8 @@ internal class OnyxNode(
 
   fun stop() {
     worker.execute {
+      mailbox?.stop(); mailbox = null
+      supernodeLink.failAll("nó encerrado")
       hub?.closeAll(); hub = null
       try { server?.stop(1000) } catch (_: Exception) {}
       server = null
@@ -213,6 +224,9 @@ internal class OnyxNode(
       // Conectar a .onion com bootstrap incompleto pode demorar muito; esperamos os 100%.
       waitForBootstrap(control)
       val secs = (System.currentTimeMillis() - startedAt) / 1000.0
+      mailbox = MailboxService(supernodeLink, ::e2ee, this, { hub }, { registryKey }, this) { root, ids ->
+        emit("onStored", mapOf("root" to root, "ids" to ids, "via" to "supernode"))
+      }.also { it.start() }
       setStatus("ready", "pronto em %.1f s".format(secs))
     } catch (e: Exception) {
       setStatus("error", e.message ?: e.javaClass.simpleName)
@@ -275,10 +289,15 @@ internal class OnyxNode(
   }
 
   override fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?, username: String?) {
+    if (supernodeLink.isSupernode(root)) {
+      if (state == "failed") supernodeLink.failAll("supernó offline")
+      if (state == "open") mailbox?.fetchSoon()
+    }
     emit("onPeer", mapOf("root" to root, "onion" to onion, "name" to name, "username" to username, "state" to state, "detail" to detail))
   }
 
   override fun onFrame(root: String, frame: org.json.JSONObject) {
+    if (supernodeLink.onFrame(root, frame)) return // resposta para o cliente nativo (mailbox)
     emit("onFrame", mapOf("root" to root, "frame" to frame.toString()))
   }
 
@@ -288,6 +307,20 @@ internal class OnyxNode(
 
   override fun onSendFailed(root: String, ids: List<String>, reason: String) {
     emit("onSendFailed", mapOf("root" to root, "ids" to ids, "reason" to reason))
+  }
+
+  override fun onUndeliverable(root: String, msgs: List<Pair<String, ByteArray>>, reason: String) {
+    val m = mailbox
+    if (m != null && supernodeLink.configured && !supernodeLink.isSupernode(root)) {
+      m.deposit(root, msgs, reason)
+    } else {
+      onSendFailed(root, msgs.map { it.first }, reason)
+    }
+  }
+
+  /** Busca a caixa agora (ex.: app voltou ao primeiro plano). */
+  fun fetchMailbox() {
+    mailbox?.fetchSoon()
   }
 
   override fun log(line: String) {

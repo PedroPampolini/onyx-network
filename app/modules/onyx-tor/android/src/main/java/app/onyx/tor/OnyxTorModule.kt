@@ -17,7 +17,7 @@ class OnyxTorModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("OnyxTor")
 
-    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onE2ee", "onFrame", "onLog")
+    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onStored", "onE2ee", "onFrame", "onLog")
 
     // ---------------------------------------------------------- identidade
 
@@ -85,6 +85,18 @@ class OnyxTorModule : Module() {
         "username" to IdentityCard.verifiedUsername(c, node?.registryKey),
         "hasUsernameCert" to (c.uc != null),
       )
+    }
+
+    /** Supernó (app.json → extra.supernode): chave do cartório + .onion. Liga a mailbox (ADR 0016). */
+    Function("setSupernode") { onion: String?, key: String? ->
+      val n = requireNode()
+      n.registryKey = key?.takeIf { it.isNotBlank() }
+      n.supernodeOnion = onion?.let { Wire.normalizeOnion(it) }
+    }
+
+    /** Busca mensagens guardadas na mailbox agora. */
+    Function("fetchMailbox") {
+      node?.fetchMailbox()
     }
 
     /** Configura a chave do cartório (app.json → extra.supernode.registryKey). */

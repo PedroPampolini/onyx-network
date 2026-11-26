@@ -24,8 +24,13 @@ import org.signal.libsignal.protocol.state.SignedPreKeyRecord
  * Criptografia ponta a ponta 1:1 com a libsignal (PQXDH + Double Ratchet).
  * Endereço Signal de um peer = (chave raiz Onyx, aparelho 1).
  *
- * Todas as operações devem rodar numa única thread (o PeerHub usa um executor
- * dedicado): o Double Ratchet muda o estado a cada mensagem.
+ * Thread-safe: todos os métodos públicos são sincronizados nesta instância (a rede direta e a
+ * mailbox usam threads diferentes; o Double Ratchet muda o estado a cada mensagem).
+ *
+ * Prekeys de uso único:
+ *  - "livres": entregues em bundles pedidos diretamente (frame bundle-req);
+ *  - "publicadas": reservadas para bundles enviados ao supernó (ADR 0016) — nunca entregues
+ *    diretamente, para não serem usadas duas vezes.
  */
 class E2ee(private val store: SignalStore) {
 
@@ -34,7 +39,9 @@ class E2ee(private val store: SignalStore) {
     ensurePreKeys()
   }
 
-  val identityKey: IdentityKey get() = store.identityKeyPair.publicKey
+  val identityKey: IdentityKey @Synchronized get() = store.identityKeyPair.publicKey
+
+  val identityKeyB64: String get() = Crypto.b64(identityKey.serialize())
 
   /** Signed prekey e Kyber prekey de último recurso (id 1) + lote de prekeys de uso único. */
   private fun ensurePreKeys() {
@@ -52,39 +59,80 @@ class E2ee(private val store: SignalStore) {
     replenishPreKeys()
   }
 
-  private fun replenishPreKeys() {
-    val existing = store.preKeyIds().size
-    if (existing >= MIN_PREKEYS) return
+  private fun publishedIds(): Set<Int> =
+    store.metaKeys(PUB_PREFIX).mapNotNull { it.removePrefix(PUB_PREFIX).toIntOrNull() }.toSet()
+
+  private fun freePreKeyIds(): List<Int> {
+    val published = publishedIds()
+    return store.preKeyIds().filter { it !in published }
+  }
+
+  private fun newPreKeys(count: Int): List<Int> {
     var next = store.getInt("nextPreKeyId", 1)
-    repeat(BATCH_PREKEYS - existing) {
+    val ids = mutableListOf<Int>()
+    repeat(count) {
       store.storePreKey(next, PreKeyRecord(next, ECKeyPair.generate()))
+      ids += next
       next = if (next >= MAX_PREKEY_ID) 1 else next + 1
     }
     store.putInt("nextPreKeyId", next)
+    return ids
   }
 
-  /** Bundle público para quem quer iniciar sessão conosco. */
-  fun bundle(): JSONObject {
-    replenishPreKeys()
-    val identity = store.identityKeyPair
+  /** Repõe prekeys livres e esquece reservas de prekeys já consumidas. */
+  private fun replenishPreKeys() {
+    val existing = store.preKeyIds().toSet()
+    publishedIds().filter { it !in existing }.forEach { store.metaRemove(PUB_PREFIX + it) }
+    val free = freePreKeyIds().size
+    if (free < MIN_PREKEYS) newPreKeys(BATCH_PREKEYS - free)
+  }
+
+  private fun baseBundle(): JSONObject {
     val signed = store.loadSignedPreKey(SIGNED_ID)
     val kyber = store.loadKyberPreKey(KYBER_ID)
-    // Prekey de uso único sorteada (reduz colisão entre pedidos simultâneos).
-    val preKeyId = store.preKeyIds().randomOrNull()
-    val json = JSONObject()
+    return JSONObject()
       .put("reg", store.localRegistrationId)
-      .put("ik", Crypto.b64(identity.publicKey.serialize()))
+      .put("ik", Crypto.b64(store.identityKeyPair.publicKey.serialize()))
       .put("spkId", SIGNED_ID).put("spk", Crypto.b64(signed.keyPair.publicKey.serialize())).put("spkSig", Crypto.b64(signed.signature))
       .put("kpkId", KYBER_ID).put("kpk", Crypto.b64(kyber.keyPair.publicKey.serialize())).put("kpkSig", Crypto.b64(kyber.signature))
-    if (preKeyId != null) {
-      json.put("pkId", preKeyId).put("pk", Crypto.b64(store.loadPreKey(preKeyId).keyPair.publicKey.serialize()))
-    }
+  }
+
+  private fun withPreKey(json: JSONObject, preKeyId: Int): JSONObject =
+    json.put("pkId", preKeyId).put("pk", Crypto.b64(store.loadPreKey(preKeyId).keyPair.publicKey.serialize()))
+
+  /** Bundle para quem pediu diretamente (frame bundle-req). Nunca usa prekey publicada. */
+  @Synchronized
+  fun bundle(): JSONObject {
+    replenishPreKeys()
+    val json = baseBundle()
+    // Prekey de uso único sorteada (reduz colisão entre pedidos simultâneos).
+    freePreKeyIds().randomOrNull()?.let { withPreKey(json, it) }
     return json
   }
 
+  /** `count` bundles para publicar no supernó, cada um com uma prekey NOVA reservada. Retorna (id, bundle). */
+  @Synchronized
+  fun publishBundles(count: Int): List<Pair<Int, JSONObject>> =
+    newPreKeys(count).map { id ->
+      store.metaPut(PUB_PREFIX + id, "1")
+      id to withPreKey(baseBundle(), id)
+    }
+
+  /** Bundle de reserva, sem prekey de uso único (PQXDH continua com signed + Kyber). */
+  @Synchronized
+  fun fallbackBundle(): JSONObject = baseBundle()
+
+  @Synchronized
+  fun publishedCount(): Int {
+    replenishPreKeys()
+    return publishedIds().size
+  }
+
+  @Synchronized
   fun hasSession(peer: String): Boolean = store.containsSession(address(peer))
 
   /** Inicia sessão a partir do bundle do peer. A libsignal verifica as assinaturas das prekeys. */
+  @Synchronized
   fun processBundle(peer: String, b: JSONObject) {
     val preKeyId = if (b.has("pkId")) b.getInt("pkId") else PreKeyBundle.NULL_PRE_KEY_ID
     val preKey = if (b.has("pk")) ECPublicKey(Crypto.unb64(b.getString("pk"))) else null
@@ -98,12 +146,14 @@ class E2ee(private val store: SignalStore) {
     SessionBuilder(store, address(peer), LOCAL).process(bundle)
   }
 
-  /** Retorna (tipo, ciphertext base64). Tipo 3 = PreKey (primeira mensagem), 2 = normal. */
+  /** Retorna (tipo, ciphertext base64). Tipo 3 = PreKey (primeiras mensagens), 2 = normal. */
+  @Synchronized
   fun encrypt(peer: String, plaintext: ByteArray): Pair<Int, String> {
     val msg = SessionCipher(store, LOCAL, address(peer)).encrypt(Padding.pad(plaintext))
     return msg.type to Crypto.b64(msg.serialize())
   }
 
+  @Synchronized
   fun decrypt(peer: String, type: Int, ciphertext: String): ByteArray {
     val cipher = SessionCipher(store, LOCAL, address(peer))
     val raw = Crypto.unb64(ciphertext)
@@ -116,15 +166,26 @@ class E2ee(private val store: SignalStore) {
     return Padding.unpad(padded)
   }
 
+  /**
+   * Chave de identidade Signal (base64url) declarada DENTRO de uma mensagem PreKey.
+   * Usada para amarrar a mensagem ao cartão do remetente quando ela chega pela mailbox
+   * (o supernó não pode dizer "quem mandou" — ADR 0016).
+   */
+  fun preKeyMessageIdentity(ciphertext: String): String =
+    Crypto.b64(PreKeySignalMessage(Crypto.unb64(ciphertext)).identityKey.serialize())
+
+  @Synchronized
   fun resetSession(peer: String) = store.deleteSession(address(peer))
 
   /** Identidade Signal que temos registrada para o peer (após a primeira sessão). */
+  @Synchronized
   fun remoteIdentity(peer: String): IdentityKey? = store.getIdentity(address(peer))
 
   /**
    * Número de segurança (60 dígitos) a comparar pessoalmente. Usa as chaves
    * raiz Onyx como identificadores estáveis; é o mesmo nos dois aparelhos.
    */
+  @Synchronized
   fun safetyNumber(myRoot: String, peer: String): String? {
     val remote = remoteIdentity(peer) ?: return null
     val fp = NumericFingerprintGenerator(FINGERPRINT_ITERATIONS)
@@ -144,6 +205,7 @@ class E2ee(private val store: SignalStore) {
     const val MAX_PREKEY_ID = 0xFFFFFF
     const val FINGERPRINT_ITERATIONS = 5200
     const val FINGERPRINT_VERSION = 2
+    private const val PUB_PREFIX = "pub."
   }
 }
 

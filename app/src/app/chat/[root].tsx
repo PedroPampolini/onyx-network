@@ -199,7 +199,9 @@ export default function ChatScreen() {
                 meta={
                   m.state === 'failed'
                     ? 'toque para reenviar'
-                    : m.rttMs != null
+                    : m.state === 'stored'
+                      ? 'no supernó'
+                      : m.rttMs != null
                       ? `${(m.rttMs / 1000).toFixed(1)} s`
                       : undefined
                 }

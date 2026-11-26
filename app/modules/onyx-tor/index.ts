@@ -66,6 +66,8 @@ export type PeerEvent = {
 /** Frame não tratado pelo nativo (ex.: respostas "rpc-r" do supernó). `frame` é JSON. */
 export type FrameEvent = { root: string; frame: string };
 export type SendFailedEvent = { root: string; ids: string[]; reason: string };
+/** Mensagens guardadas numa mailbox para entrega posterior (destinatário offline). */
+export type StoredEvent = { root: string; ids: string[]; via: 'supernode' };
 /** Estado da criptografia ponta a ponta com um contato. */
 export type E2eeState = 'negotiating' | 'ready' | 'error' | 'identity-changed';
 export type E2eeEvent = { root: string; state: E2eeState; detail?: string | null };
@@ -77,6 +79,7 @@ type OnyxTorEvents = {
   onDelivery(evt: DeliveryEvent): void;
   onPeer(evt: PeerEvent): void;
   onSendFailed(evt: SendFailedEvent): void;
+  onStored(evt: StoredEvent): void;
   onE2ee(evt: E2eeEvent): void;
   onFrame(evt: FrameEvent): void;
   onLog(evt: LogEvent): void;
@@ -93,6 +96,10 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   myCard(): Promise<string>;
   /** Número de segurança (60 dígitos); null antes da primeira sessão cifrada. */
   safetyNumber(root: string): Promise<string | null>;
+  /** Supernó: .onion + chave do cartório. Liga a mailbox nativa (ADR 0016). */
+  setSupernode(onion: string | null, registryKey: string | null): void;
+  /** Busca agora as mensagens guardadas na mailbox. */
+  fetchMailbox(): void;
   /** Chave pública do cartório de @username (null desliga a verificação). */
   setRegistryKey(key: string | null): void;
   /** Guarda o certificado do próprio @username (confere assinatura e identidade). */

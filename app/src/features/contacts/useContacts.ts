@@ -60,15 +60,16 @@ export const contactsStore = {
   },
 
   /**
-   * Alguém AUTENTICADO pelo handshake escreveu sem estar nos contatos: vira pedido.
-   * Retorna o status atual do contato (para o chamador saber se deve ignorar bloqueados).
+   * Alguém AUTENTICADO (handshake ou envelope da mailbox verificado) escreveu sem estar nos
+   * contatos: vira pedido. Retorna o status atual do contato (para ignorar bloqueados).
+   * `onion`/`name` vazios = desconhecidos (ex.: mensagem normal vinda da mailbox) — não sobrescrevem.
    */
   async noteSender(root: string, onion: string, name: string, username?: string | null): Promise<ContactStatus> {
     await contactsStore.ensureLoaded();
     const c = contactsStore.byRoot(root);
     if (c) {
-      if (c.onion !== onion || (name && c.name !== name) || (username && c.username !== username)) {
-        await upsertContact({ ...c, onion, name: name || c.name, username: username ?? c.username });
+      if ((onion && c.onion !== onion) || (name && c.name !== name) || (username && c.username !== username)) {
+        await upsertContact({ ...c, onion: onion || c.onion, name: name || c.name, username: username ?? c.username });
         await reload();
       }
       return c.status;

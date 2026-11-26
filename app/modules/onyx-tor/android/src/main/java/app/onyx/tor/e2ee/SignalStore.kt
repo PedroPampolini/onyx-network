@@ -201,6 +201,18 @@ class SignalStore(
   fun getInt(name: String, default: Int): Int = kv.get(K_META + name)?.toIntOrNull() ?: default
 
   @Synchronized
+  fun metaGet(name: String): String? = kv.get(K_META + name)
+
+  @Synchronized
+  fun metaPut(name: String, value: String) = kv.put(K_META + name, value)
+
+  @Synchronized
+  fun metaRemove(name: String) = kv.remove(K_META + name)
+
+  @Synchronized
+  fun metaKeys(prefix: String): List<String> = kv.keys(K_META + prefix).map { it.removePrefix(K_META) }
+
+  @Synchronized
   fun putInt(name: String, value: Int) = kv.put(K_META + name, value.toString())
 
   private companion object {

@@ -1,6 +1,6 @@
 # Status do projeto — onde paramos
 
-**Última atualização:** 2026-11-24 · **Branch:** `fase-3` · **Próxima fase:** 4 (mensagens offline e segundo plano)
+**Última atualização:** 2026-11-26 · **Branch:** `fase-3` (Fase 4a sem commit) · **Fase atual:** 4 (mensagens offline e segundo plano)
 
 ## Resumo
 O Onyx já é um mensageiro funcional entre dois Androids reais, sem servidor:
@@ -18,8 +18,12 @@ sem ele, QR code e conversas continuam funcionando. Testado num Galaxy S24+ e nu
 | 1 — Identidade e conexão | Frase BIP-39 → chave raiz, cartão assinado (QR), handshake mútuo, contatos, pedidos de mensagem | ✅ concluída · [fase-1.md](fase-1.md) |
 | 2 — Mensageria direta | Histórico cifrado (SQLCipher), E2EE libsignal, estados de entrega, reenvio | ✅ concluída · [fase-2.md](fase-2.md) |
 | 3 — Username e descoberta | Supernó TypeScript, cartório de `@username`, log de transparência, busca com cache, remover/bloquear contatos | ✅ concluída · [fase-3.md](fase-3.md) (restauração do @ pela frase ainda não testada) |
-| 4 — Mensagens offline | Mailboxes, execução em 2º plano | planejada · [roadmap.md](roadmap.md#fase-4) |
+| 4 — Mensagens offline | Mailboxes, execução em 2º plano | 🛠️ 4a concluída (supernó como mailbox); fila de saída em andamento · [fase-4.md](fase-4.md) |
 | 5 — Rede social | Perfis, seguidores, feed, posts públicos/privados | planejada · [roadmap.md](roadmap.md#fase-5) |
+| 6 — Conta portátil | Backup cifrado, vários aparelhos por conta | planejada · [roadmap.md](roadmap.md#fase-6--conta-portátil) |
+| 7 — Supernó em produção | Docker, VPS, busca indexada, camada de armazenamento | planejada |
+| 8 — Segurança para lançamento | Revisão externa, rotação de chaves, antiabuso, modelo de ameaça | planejada |
+| 9 — Publicação | Play Store / F-Droid, build de release | planejada |
 
 ## Commits
 | Commit | Branch | Conteúdo |
@@ -50,18 +54,19 @@ app/                                  App Android (Expo SDK 58, React Native 0.8
   modules/onyx-tor/                   Módulo nativo Kotlin
     android/src/main/java/app/onyx/tor/
       OnyxNode.kt                     Orquestra Tor, Onion Service, identidade, E2EE
-      PeerLink.kt                     Protocolo de rede (handshake, bundle, msg/ack/nack)
+      PeerLink.kt                     Protocolo de rede (handshake, bundle, msg/ack/nack, entrega confiável)
+      Mailbox.kt, MailboxEnvelope.kt  Supernó como mailbox (RPC nativo, depósito, busca, recibos, chaves)
       KeyVault.kt                     Segredos cifrados pelo Android Keystore
       identity/                       BIP-39, Ed25519, cartão, handshake, certificado de @ e log (Merkle)
       e2ee/                           libsignal: SignalStore, E2ee, padding
-    android/src/test/                 26 testes (vetores oficiais, E2EE, interoperabilidade com o supernó)
+    android/src/test/                 32 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox)
 docs/                                 Este status, roadmap, fases, ADRs, design system, desenvolvimento
 protocol/test-vectors/v1.json         Vetores do protocolo (gerados pelo supernó, conferidos pelo Kotlin)
 ../Onyx-Backend/                      Supernó Node/TS (git próprio): Tor, handshake, cartório, log — ver README de lá
 ```
 
 ## Decisões
-Todas em [decisions/](decisions/README.md) (ADRs 0001–0015). As respostas do proprietário às "decisões em aberto"
+Todas em [decisions/](decisions/README.md) (ADRs 0001–0016). As respostas do proprietário às "decisões em aberto"
 da especificação estão nesses ADRs.
 
 ## Pendências técnicas conhecidas
@@ -92,4 +97,4 @@ Não bloqueiam, mas precisam ser tratadas antes de produção:
 1. Ler [desenvolvimento.md](desenvolvimento.md) (como rodar, builds, testes) — para limpar o ambiente, skill
    `limpar-ambiente-dev`.
 2. Subir o supernó quando for usar username/busca: `cd ../Onyx-Backend && npm start`.
-3. Começar a **Fase 4** ([roadmap.md](roadmap.md#fase-4)): mensagens offline (mailboxes) e execução em segundo plano.
+3. **Fase 4:** testar a 4a pelo roteiro de [fase-4.md](fase-4.md); depois 4b (contatos como mailbox) e 4c (segundo plano).
