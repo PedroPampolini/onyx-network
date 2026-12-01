@@ -7,6 +7,7 @@ import { decodeVerifiedCard, encodeCard, issueCard } from '../src/protocol/card.
 import { b64, publicKey, randomBytes, signEd25519 } from '../src/protocol/crypto.ts';
 import { initTranscript, respTranscript, verifyDeviceSig } from '../src/protocol/handshake.ts';
 import { decodeVerifiedCert } from '../src/registry/certificate.ts';
+import { Backups } from '../src/backup/backup.ts';
 import { Mailbox } from '../src/mailbox/mailbox.ts';
 import { Registry } from '../src/registry/registry.ts';
 import { startServer } from '../src/server.ts';
@@ -21,7 +22,8 @@ const db = new DatabaseSync(':memory:');
 const registry = new Registry(db, rootSeed, registryKey);
 const mailbox = new Mailbox(db);
 const port = 20000 + Math.floor(Math.random() * 20000);
-const wss = await startServer({ port, registry, mailbox, myCard: () => nodeCard, myCardEncoded: () => encodeCard(nodeCard), deviceSeed });
+const backups = new Backups(db);
+const wss = await startServer({ port, registry, mailbox, backups, myCard: () => nodeCard, myCardEncoded: () => encodeCard(nodeCard), deviceSeed });
 after(() => wss.close());
 
 /** Cliente que faz o handshake como o app (lado I) e expõe rpc(). */
@@ -140,4 +142,38 @@ test('pacotes de chaves: uso único, depois o de reserva', async () => {
   );
   assert.equal((await d.rpc('keys.get', { root: dave.card.root })).result, null);
   d.ws.close();
+});
+
+test('card.get devolve o cartão mais recente; um mais antigo não substitui', async () => {
+  const id = newIdentity(onion('p'), 'Paula');
+  const a = await connect(id);
+  a.ws.close();
+  // Mesmo dono, aparelho novo (restaurou a frase): .onion e chave de aparelho diferentes, cartão mais novo.
+  const deviceSeed2 = randomBytes(32);
+  const newer = { rootSeed: id.rootSeed, deviceSeed: deviceSeed2, card: issueCard(id.rootSeed, publicKey(deviceSeed2), onion('q'), 'Paula', Date.now() + 1000) };
+  const b = await connect(newer);
+  b.ws.close();
+  const other = await connect(newIdentity(onion('r')));
+  const got = await other.rpc('card.get', { root: id.card.root });
+  assert.equal(decodeVerifiedCard(got.result.card).onion, onion('q'));
+  // O aparelho antigo reconecta com o cartão velho: não volta a valer.
+  (await connect(id)).ws.close();
+  assert.equal(decodeVerifiedCard((await other.rpc('card.get', { root: id.card.root })).result.card).onion, onion('q'));
+  assert.equal((await other.rpc('card.get', { root: 'x'.repeat(43) })).result.card, null);
+  other.ws.close();
+});
+
+test('backup: só o dono lê; versão mais antiga é recusada', async () => {
+  const me = newIdentity(onion('t'));
+  const c = await connect(me);
+  assert.equal((await c.rpc('backup.get')).result, null);
+  assert.ok((await c.rpc('backup.put', { blob: 'obk1.AAAA', ts: 2000 })).ok);
+  const old = await c.rpc('backup.put', { blob: 'obk1.BBBB', ts: 1000 });
+  assert.equal(old.ok, false);
+  assert.equal((await c.rpc('backup.put', { blob: 'não é backup', ts: 3000 })).ok, false);
+  assert.deepEqual((await c.rpc('backup.get')).result, { blob: 'obk1.AAAA', ts: 2000 });
+  c.ws.close();
+  const stranger = await connect(newIdentity(onion('u')));
+  assert.equal((await stranger.rpc('backup.get')).result, null);
+  stranger.ws.close();
 });

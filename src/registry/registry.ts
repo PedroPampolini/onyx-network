@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { IdentityCard } from '../protocol/card.ts';
-import { encodeCard } from '../protocol/card.ts';
+import { decodeVerifiedCard, encodeCard } from '../protocol/card.ts';
 import { ascii, b64, signEd25519 } from '../protocol/crypto.ts';
 import { certSignedBytes, encodeCert, issueCert, type UsernameCert } from './certificate.ts';
 import { consistencyProof, inclusionProof, leafHash, rootHash } from './merkle.ts';
@@ -107,8 +107,22 @@ export class Registry {
     return { username, cert: row.cert, card: card?.card ?? null, ...this.proof(row.log_index) };
   }
 
-  /** Guarda o cartão mais recente de quem se conectou (o .onion pode mudar). */
+  /** Último cartão conhecido de uma raiz (contato que mudou de .onion consulta aqui). */
+  cardByRoot(root: string): string | null {
+    const row = this.db.prepare('SELECT card FROM cards WHERE root = ?').get(root) as { card: string } | undefined;
+    return row?.card ?? null;
+  }
+
+  /** Guarda o cartão mais recente de quem se conectou (o .onion pode mudar). Um cartão mais antigo não substitui. */
   rememberCard(card: IdentityCard, now = Date.now()) {
+    const cur = this.cardByRoot(card.root);
+    if (cur) {
+      try {
+        if (decodeVerifiedCard(cur).issuedAt > card.issuedAt) return;
+      } catch {
+        // cartão guardado ilegível: substitui
+      }
+    }
     this.db
       .prepare(
         `INSERT INTO cards (root, card, updated_at) VALUES (?, ?, ?)

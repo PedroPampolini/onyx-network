@@ -4,6 +4,7 @@ import { decodeVerifiedCard, type IdentityCard } from './protocol/card.ts';
 import { b64, randomBytes, signEd25519, unb64 } from './protocol/crypto.ts';
 import { initTranscript, NONCE_BYTES, respTranscript, verifyDeviceSig } from './protocol/handshake.ts';
 import { log } from './log.ts';
+import { BackupError, type Backups } from './backup/backup.ts';
 import { MailboxError, type Mailbox } from './mailbox/mailbox.ts';
 import { RegistryError, type Registry } from './registry/registry.ts';
 
@@ -15,6 +16,7 @@ import { RegistryError, type Registry } from './registry/registry.ts';
  *      {"t":"rpc","rid":"<id>","op":"<operação>","args":{...}}
  *      cartório: uname.check | uname.register | uname.lookup | uname.mine | log.sth | log.consistency
  *      mailbox:  mbox.put {to,id,env} | mbox.fetch {limit} | mbox.ack {ids} | keys.put {bundles,fallback} | keys.get {root} | keys.count
+ *      contatos: card.get {root} (último cartão conhecido) | backup.put {blob,ts} | backup.get (só o próprio)
  *      {"t":"rpc-r","rid":"<id>","ok":true,"result":{...}}  |  {"t":"rpc-r","rid":"<id>","ok":false,"error":"..."}
  *    O supernó só sabe QUEM pediu (raiz autenticada) — não participa de E2EE.
  */
@@ -27,6 +29,7 @@ export type ServerDeps = {
   port: number;
   registry: Registry;
   mailbox: Mailbox;
+  backups: Backups;
   myCard: () => IdentityCard;
   myCardEncoded: () => string;
   deviceSeed: Uint8Array;
@@ -158,13 +161,19 @@ class Connection {
           return reply({ ok: true, result: this.deps.mailbox.takeKeys(String(args.root ?? '')) });
         case 'keys.count':
           return reply({ ok: true, result: { count: this.deps.mailbox.keyCount(peer.root), pending: this.deps.mailbox.pendingCount(peer.root) } });
+        case 'card.get':
+          return reply({ ok: true, result: { card: reg.cardByRoot(String(args.root ?? '')) } });
+        case 'backup.put':
+          return reply({ ok: true, result: this.deps.backups.put(peer.root, String(args.blob ?? ''), Number(args.ts)) });
+        case 'backup.get':
+          return reply({ ok: true, result: this.deps.backups.get(peer.root) });
         case 'log.consistency':
           return reply({ ok: true, result: reg.consistency(Number(args.first), Number(args.second ?? reg.size)) });
         default:
           return reply({ ok: false, error: 'operação desconhecida' });
       }
     } catch (e) {
-      const known = e instanceof RegistryError || e instanceof MailboxError;
+      const known = e instanceof RegistryError || e instanceof MailboxError || e instanceof BackupError;
       const msg = known ? (e as Error).message : 'erro interno';
       if (!known) log.error(`rpc ${String(j.op)}: ${(e as Error).stack}`);
       return reply({ ok: false, error: msg });

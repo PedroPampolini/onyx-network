@@ -6,6 +6,7 @@ import { config } from './config.ts';
 import { loadOrCreateKeys } from './identity.ts';
 import { log } from './log.ts';
 import { encodeCard, issueCard, type IdentityCard } from './protocol/card.ts';
+import { Backups } from './backup/backup.ts';
 import { Mailbox } from './mailbox/mailbox.ts';
 import { Registry } from './registry/registry.ts';
 import { startServer } from './server.ts';
@@ -17,6 +18,7 @@ const db = new DatabaseSync(join(config.dataDir, 'supernode.db'));
 db.exec('PRAGMA journal_mode = WAL;');
 const registry = new Registry(db, keys.rootSeed, keys.root);
 const mailbox = new Mailbox(db);
+const backups = new Backups(db);
 // Limpeza de envelopes vencidos (14 dias) a cada hora.
 const purge = () => {
   const n = mailbox.purgeExpired();
@@ -32,6 +34,7 @@ const server = await startServer({
   port: config.port,
   registry,
   mailbox,
+  backups,
   myCard: () => card!,
   myCardEncoded: () => cardEncoded,
   deviceSeed: keys.deviceSeed,
