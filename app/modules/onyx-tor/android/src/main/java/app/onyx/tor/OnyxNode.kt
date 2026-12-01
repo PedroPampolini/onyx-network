@@ -83,6 +83,20 @@ internal class OnyxNode(
   private val queue = DurableQueue(queueVault)
   private val outbox = OutboxScheduler(queue, { hub }, this).also { it.start() }
 
+  /** Mailbox de amigos (ADR 0018): segundo .onion, caixas que guardo e caixas que amigos me deram. */
+  private val mbxVault = KeyVault(context, "onyx_mbx")
+  private val hostStore = MailboxHost(KeyVault(context, "onyx_mbxhost"), java.io.File(context.noBackupFilesDir, "mbxhost"))
+  @Volatile private var hostOnion: String? = null
+  private var hostServer: MailboxHostServer? = null
+  private val contactMailboxes = ContactMailboxes(
+    mbxVault, hostStore,
+    sendControl = { root, onion, body -> sendControl(root, onion, body) },
+    cancelControl = { id -> outbox.done(id) },
+    hostOnion = { hostOnion },
+    onHostingChanged = { on -> worker.execute { if (on) startHosting() else stopHosting() } },
+    log = { log(it) },
+  )
+
   private var torService: TorService? = null
   private var server: PeerServer? = null
   @Volatile private var hub: PeerHub? = null
@@ -127,6 +141,9 @@ internal class OnyxNode(
   fun stop() {
     worker.execute {
       mailbox?.stop(); mailbox = null
+      try { hostServer?.stop(1000) } catch (_: Exception) {}
+      hostServer = null
+      hostOnion = null
       supernodeLink.failAll("nó encerrado")
       hub?.closeAll(); hub = null
       try { server?.stop(1000) } catch (_: Exception) {}
@@ -181,12 +198,77 @@ internal class OnyxNode(
 
   fun ackInbound(ids: List<String>) = ids.forEach(queue::removeIn)
 
+  /** O contato tem um .onion novo (cartão mais recente no supernó): redireciona a fila e tenta já. */
+  fun updatePeerOnion(root: String, onionInput: String) {
+    val o = Wire.normalizeOnion(onionInput) ?: throw IllegalArgumentException("endereço .onion v3 inválido")
+    queue.updateOnion(root, o)
+    outbox.retrySoon(root)
+  }
+
   /** Ao apagar a identidade, as filas também somem. */
   fun wipeQueues() = queueVault.clear()
 
   private fun queued(root: String, ids: List<String>, reason: String) {
     ids.forEach(outbox::released)
-    emit("onQueued", mapOf("root" to root, "ids" to ids, "reason" to reason))
+    visible(ids)?.let { emit("onQueued", mapOf("root" to root, "ids" to it, "reason" to reason)) }
+  }
+
+  /** Mensagens de controle ("c-…") nunca vão para a conversa. null = nada a mostrar. */
+  private fun visible(ids: List<String>): List<String>? = ids.filterNot { it.startsWith(CONTROL_PREFIX) }.ifEmpty { null }
+
+  /** Mensagem de controle cifrada (pedido/lista de mailbox), pela fila durável como qualquer mensagem. */
+  private fun sendControl(root: String, onion: String, body: org.json.JSONObject): String? {
+    val o = Wire.normalizeOnion(onion) ?: return null
+    val id = CONTROL_PREFIX + java.util.UUID.randomUUID().toString()
+    outbox.enqueue(DurableQueue.Out(id, root, o, body.toString().toByteArray(Charsets.UTF_8), System.currentTimeMillis()))
+    return id
+  }
+
+  // ------------------------------------------------------- mailbox de amigos
+
+  fun setMailboxPolicy(hosting: Boolean, useContacts: Boolean, target: Int) =
+    contactMailboxes.setPolicy(ContactMailboxes.Policy(hosting, useContacts, target))
+
+  /** Contatos aceitos (raiz -> .onion): só eles podem ter caixa aqui e receber minha lista. */
+  fun setMailboxFriends(friends: Map<String, String>) = contactMailboxes.setFriends(friends)
+
+  fun mailboxStatus(): Map<String, Any?> = contactMailboxes.status()
+
+  /** Ao apagar a identidade: caixas guardadas, credenciais e listas somem. */
+  fun wipeMailboxes() {
+    worker.execute { stopHosting() }
+    contactMailboxes.wipe()
+    mbxVault.clear()
+  }
+
+  /** Publica o .onion de mailbox (sem handshake de identidade). Roda no worker. */
+  private fun startHosting() {
+    if (hostOnion != null || hub == null) return
+    val control = torService?.torControlConnection ?: return
+    try {
+      val port = ServerSocket(0).use { it.localPort }
+      val srv = MailboxHostServer(port, hostStore) { log(it) }.also { it.start() }
+      val saved = vault.get(VAULT_HOST_ONION_KEY)
+      val result = control.addOnion(saved ?: "NEW:ED25519-V3", mapOf(80 to "127.0.0.1:$port"))
+      result[TorControlCommands.HS_PRIVKEY]?.let { vault.put(VAULT_HOST_ONION_KEY, it) }
+      hostServer = srv
+      hostOnion = result[TorControlCommands.HS_ADDRESS] ?: throw IllegalStateException("tor não retornou endereço")
+      log("mailbox para amigos publicada (endereço separado da identidade)")
+      contactMailboxes.onHostReady()
+    } catch (e: Exception) {
+      log("não foi possível publicar a mailbox para amigos: ${e.message}")
+    }
+  }
+
+  /** Remove o .onion de mailbox e apaga a chave (reativar gera endereço novo). */
+  private fun stopHosting() {
+    hostOnion?.let { addr ->
+      try { torService?.torControlConnection?.delOnion(addr) } catch (e: Exception) { log("DEL_ONION: ${e.message}") }
+    }
+    hostOnion = null
+    try { hostServer?.stop(1000) } catch (_: Exception) {}
+    hostServer = null
+    vault.remove(VAULT_HOST_ONION_KEY)
   }
 
   /** Cartão assinado deste aparelho (exige o nó pronto, pois inclui o .onion). */
@@ -240,11 +322,18 @@ internal class OnyxNode(
       val localPort = ServerSocket(0).use { it.localPort }
       server = PeerServer(localPort, { hub }, this).also { it.start() }
 
-      // Chave persistente => o .onion é o mesmo entre execuções.
-      val savedKey = vault.get(VAULT_ONION_KEY)
-      val result = control.addOnion(savedKey ?: "NEW:ED25519-V3", mapOf(80 to "127.0.0.1:$localPort"))
-      result[TorControlCommands.HS_PRIVKEY]?.let { vault.put(VAULT_ONION_KEY, it) }
+      // ADR 0019: o .onion é derivado da frase — o mesmo entre execuções E depois de restaurar.
+      val derived = identity.onionKey()
+      val result = if (derived != null) {
+        vault.remove(VAULT_ONION_KEY) // chave aleatória das versões antigas: não é mais usada
+        control.addOnion(derived.keyBlob, mapOf(80 to "127.0.0.1:$localPort"))
+      } else {
+        val savedKey = vault.get(VAULT_ONION_KEY)
+        control.addOnion(savedKey ?: "NEW:ED25519-V3", mapOf(80 to "127.0.0.1:$localPort"))
+          .also { r -> r[TorControlCommands.HS_PRIVKEY]?.let { vault.put(VAULT_ONION_KEY, it) } }
+      }
       val address = result[TorControlCommands.HS_ADDRESS] ?: throw IllegalStateException("tor não retornou endereço")
+      if (derived != null && address != derived.address) log("aviso: .onion publicado difere do derivado da frase")
 
       onion = address
       hub = PeerHub(socksPort, this, e2ee(), this) { registryKey }
@@ -254,15 +343,18 @@ internal class OnyxNode(
       waitForBootstrap(control)
       val secs = (System.currentTimeMillis() - startedAt) / 1000.0
       mailbox = MailboxService(
-        supernodeLink, ::e2ee, this, { hub }, { registryKey }, this,
-        onStored = { root, ids ->
+        supernodeLink, ::e2ee, this, { hub }, { registryKey }, this, contactMailboxes, MailboxClient(socksPort),
+        onStored = { root, ids, detail ->
           ids.forEach(outbox::done)
-          emit("onStored", mapOf("root" to root, "ids" to ids, "via" to "supernode"))
+          visible(ids)?.let { emit("onStored", mapOf("root" to root, "ids" to it, "via" to "mailbox", "detail" to detail)) }
         },
         onDepositFailed = { root, ids, reason -> queued(root, ids, reason) },
+        myRoot = { identity.rootPublic() ?: "" },
       ).also { it.start() }
+      if (contactMailboxes.policy().hosting) startHosting()
       setStatus("ready", "pronto em %.1f s".format(secs))
       outbox.retrySoon() // mensagens enviadas enquanto o nó estava desligado
+      contactMailboxes.tick()
     } catch (e: Exception) {
       setStatus("error", e.message ?: e.javaClass.simpleName)
     }
@@ -323,6 +415,7 @@ internal class OnyxNode(
 
   override fun onDelivered(root: String, id: String, rttMs: Long) {
     outbox.done(id)
+    if (id.startsWith(CONTROL_PREFIX)) return
     emit("onDelivery", mapOf("root" to root, "id" to id, "rttMs" to rttMs.toDouble()))
   }
 
@@ -336,6 +429,7 @@ internal class OnyxNode(
     } else if (root != null && state == "open") {
       if (!onion.isNullOrEmpty()) queue.updateOnion(root, onion)
       outbox.retrySoon(root) // a pessoa voltou: entrega direta do que estava na fila
+      try { contactMailboxes.onPeerOpen(root) } catch (e: Exception) { log("mailbox de amigos: ${e.message}") }
     }
     emit("onPeer", mapOf("root" to root, "onion" to onion, "name" to name, "username" to username, "state" to state, "detail" to detail))
   }
@@ -351,12 +445,20 @@ internal class OnyxNode(
 
   override fun onSendFailed(root: String, ids: List<String>, reason: String) {
     ids.forEach(outbox::done) // falha definitiva (ex.: cifra) ou validade vencida
-    emit("onSendFailed", mapOf("root" to root, "ids" to ids, "reason" to reason))
+    visible(ids)?.let { emit("onSendFailed", mapOf("root" to root, "ids" to it, "reason" to reason)) }
+  }
+
+  override fun onControl(root: String, body: org.json.JSONObject) {
+    try {
+      contactMailboxes.handleControl(root, body)
+    } catch (e: Exception) {
+      log("controle de mailbox de ${root.take(8)}… rejeitado: ${e.message}")
+    }
   }
 
   override fun onUndeliverable(root: String, msgs: List<Pair<String, ByteArray>>, reason: String) {
     val m = mailbox
-    if (m != null && supernodeLink.configured && !supernodeLink.isSupernode(root)) {
+    if (m != null && !supernodeLink.isSupernode(root) && m.canDeposit(root)) {
       m.deposit(root, msgs, reason)
     } else {
       // Sem mailbox: continua na fila e tenta a entrega direta de novo mais tarde.
@@ -376,5 +478,7 @@ internal class OnyxNode(
   private companion object {
     const val VAULT_ONION_KEY = "onion_service_key"
     const val VAULT_DB_KEY = "database_key_v1"
+    const val VAULT_HOST_ONION_KEY = "mailbox_onion_key"
+    const val CONTROL_PREFIX = "c-"
   }
 }

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { OnyxTor } from '../../../modules/onyx-tor';
+import { OnyxTor, type VerifiedCard } from '../../../modules/onyx-tor';
 import {
   clearContacts,
   deleteContact,
@@ -77,6 +77,55 @@ export const contactsStore = {
     await upsertContact({ root, name: name || 'Sem nome', onion, device: '', card: '', status: 'request', username: username ?? null });
     await reload();
     return 'request';
+  },
+
+  /**
+   * Cartão mais recente de um contato (ex.: do supernó, depois que ele restaurou a frase ou trocou de
+   * aparelho). Só aplica se a assinatura confere, é a mesma raiz e é mais novo que o salvo.
+   * Retorna o cartão aplicado, ou null se nada mudou.
+   */
+  async applyCard(root: string, cardText: string): Promise<VerifiedCard | null> {
+    if (!OnyxTor) return null;
+    await contactsStore.ensureLoaded();
+    const c = contactsStore.byRoot(root);
+    if (!c) return null;
+    const card = await OnyxTor.parseCard(cardText.trim());
+    if (card.root !== root) throw new Error('cartão de outra identidade');
+    const current = c.card ? await OnyxTor.parseCard(c.card).catch(() => null) : null;
+    if (current && card.issuedAt <= current.issuedAt) return null;
+    if (card.onion === c.onion && card.device === c.device && c.card) return null;
+    await upsertContact({
+      ...c,
+      name: card.name || c.name,
+      onion: card.onion,
+      device: card.device,
+      card: cardText.trim(),
+      username: card.username ?? c.username,
+    });
+    await reload();
+    return card;
+  },
+
+  /** Restaura contatos de um backup (ADR 0019). Não mexe nos que já existem aqui. Retorna quantos entraram. */
+  async importBackup(list: Omit<Contact, 'addedAt' | 'updatedAt'>[]): Promise<number> {
+    await contactsStore.ensureLoaded();
+    let n = 0;
+    for (const c of list) {
+      if (!c?.root || contactsStore.byRoot(c.root)) continue;
+      if (!['accepted', 'request', 'blocked'].includes(c.status)) continue;
+      await upsertContact({
+        root: c.root,
+        name: c.name || 'Sem nome',
+        onion: c.onion ?? '',
+        device: c.device ?? '',
+        card: c.card ?? '',
+        status: c.status,
+        username: c.username ?? null,
+      });
+      n++;
+    }
+    if (n) await reload();
+    return n;
   },
 
   async setStatus(root: string, status: ContactStatus) {

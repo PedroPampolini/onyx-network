@@ -47,4 +47,5 @@ destinatário; envelope ≤ 64 KB; 60 RPC/min por conexão; até 100 pacotes de 
 - Confirmação ao supernó (`ack`) acontece logo depois de entregar ao JS: se o app morrer nesse intervalo, a mensagem
   pode se perder. A fila nativa durável da 4c resolve.
 - Recibo de entrega vai sempre pela mailbox (até ~60 s de atraso mesmo com os dois online).
-- Só um supernó; sem supernó, mensagem para offline continua falhando (4b traz mailboxes de contatos).
+- Só um supernó. Sem ele, a mensagem fica na fila de saída ([0017](0017-filas-duraveis.md)) e pode ser guardada em
+  caixas de amigos ([0018](0018-contatos-como-mailbox.md)).

@@ -55,7 +55,23 @@ class OnyxTorModule : Module() {
       n.identity.wipe()
       n.wipeE2ee()
       n.wipeQueues()
+      n.wipeMailboxes()
       n.invalidateCard()
+    }
+
+    /** Backup cifrado com chave derivada da frase (ADR 0019): só quem tem a frase abre. */
+    AsyncFunction("sealBackup") { plain: String ->
+      requireNode().identity.sealBackup(plain)
+    }
+
+    /** null = backup de outra identidade ou adulterado. */
+    AsyncFunction("openBackup") { blob: String ->
+      requireNode().identity.openBackup(blob)
+    }
+
+    /** Contato com .onion novo: a fila de saída passa a usar o endereço novo. */
+    Function("updatePeerOnion") { root: String, onion: String ->
+      requireNode().updatePeerOnion(root, onion)
     }
 
     /**
@@ -108,6 +124,20 @@ class OnyxTorModule : Module() {
     /** O app gravou essas mensagens no banco: podem sair da fila de entrada. */
     Function("ackInbound") { ids: List<String> ->
       node?.ackInbound(ids)
+    }
+
+    /** Mailbox de amigos (ADR 0018): ser mailbox, usar amigos como mailbox e quantos (1–5). */
+    Function("setMailboxPolicy") { hosting: Boolean, useContacts: Boolean, target: Int ->
+      requireNode().setMailboxPolicy(hosting, useContacts, target)
+    }
+
+    /** Contatos aceitos (raiz -> .onion). Bloqueados e pedidos ficam de fora. */
+    Function("setMailboxFriends") { friends: Map<String, String> ->
+      requireNode().setMailboxFriends(friends)
+    }
+
+    Function("mailboxStatus") {
+      requireNode().mailboxStatus()
     }
 
     /** Busca mensagens guardadas na mailbox agora. */

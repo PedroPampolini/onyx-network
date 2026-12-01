@@ -78,6 +78,14 @@ internal class IdentityStore(context: Context, private val vault: KeyVault) {
     return IdentityCard.issue(root, Crypto.publicKey(device), onion, name(), System.currentTimeMillis(), usernameCert())
   }
 
+  /** Chave do `.onion` do aparelho principal, derivada da frase (ADR 0019). null sem identidade. */
+  fun onionKey(): RootDerived.Onion? = rootPriv()?.let { RootDerived.onion(it, 0) }
+
+  fun sealBackup(plain: String): String =
+    RootDerived.sealBackup(rootPriv() ?: throw IllegalStateException("identidade não criada"), plain)
+
+  fun openBackup(blob: String): String? = rootPriv()?.let { RootDerived.openBackup(it, blob) }
+
   fun signWithDevice(message: ByteArray): String {
     val device = devicePriv() ?: throw IllegalStateException("identidade não criada")
     return Crypto.b64(Crypto.sign(device, message))

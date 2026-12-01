@@ -48,8 +48,12 @@ export default function RestoreIdentityScreen() {
           style={{ minHeight: 140, paddingTop: space[3], textAlignVertical: 'top' }}
         />
         <Text variant="caption" tone="muted">
-          Este aparelho recebe uma chave própria nova; sua identidade (chave raiz) é a mesma. Contatos e conversas antigas
-          não voltam nesta fase — o backup cifrado vem depois.
+          Sua identidade, seu @username e seu endereço voltam iguais. Os contatos voltam do backup cifrado no supernó
+          assim que ele responder. As conversas antigas não voltam.
+        </Text>
+        <Text variant="caption" tone="danger">
+          Se esta frase ainda estiver em outro celular, apague o app de lá: os dois usariam o mesmo endereço e as
+          mensagens poderiam ir para o aparelho errado.
         </Text>
         {error ? (
           <Text variant="caption" tone="danger">

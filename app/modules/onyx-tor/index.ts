@@ -67,7 +67,22 @@ export type PeerEvent = {
 export type FrameEvent = { root: string; frame: string };
 export type SendFailedEvent = { root: string; ids: string[]; reason: string };
 /** Mensagens guardadas numa mailbox para entrega posterior (destinatário offline). */
-export type StoredEvent = { root: string; ids: string[]; via: 'supernode' };
+export type StoredEvent = { root: string; ids: string[]; via: 'mailbox'; /** ex.: "no supernó + 2 amigos" */ detail: string };
+/** Mailbox de amigos (ADR 0018). */
+export type MailboxStatus = {
+  hosting: boolean;
+  /** .onion de mailbox já publicado. */
+  hostReady: boolean;
+  useContacts: boolean;
+  target: number;
+  hosted: { boxes: number; items: number; bytes: number };
+  /** Raízes dos contatos cujas caixas este aparelho guarda. */
+  hostedFor: string[];
+  /** Caixas que amigos me concederam. */
+  myBoxes: { host: string; since: number; state: string }[];
+  /** Pedidos de caixa ainda sem resposta. */
+  pending: string[];
+};
 /** Ainda não entregue nem guardado: fica na fila de saída e tenta de novo sozinho (ADR 0017). */
 export type QueuedEvent = { root: string; ids: string[]; reason: string };
 /** Estado da criptografia ponta a ponta com um contato. */
@@ -103,6 +118,11 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   setSupernode(onion: string | null, registryKey: string | null): void;
   /** Busca agora as mensagens guardadas na mailbox. */
   fetchMailbox(): void;
+  /** Mailbox de amigos: guardar mensagens de amigos, usar amigos como mailbox e quantos (1–5). */
+  setMailboxPolicy(hosting: boolean, useContacts: boolean, target: number): void;
+  /** Contatos aceitos (raiz → .onion). */
+  setMailboxFriends(friends: Record<string, string>): void;
+  mailboxStatus(): MailboxStatus;
   /** Ids ainda na fila de saída nativa. */
   outboxIds(): string[];
   /** Mensagens recebidas que o app ainda não confirmou ter gravado (reentrega após o app morrer). */
@@ -134,6 +154,12 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   ): Promise<boolean>;
   /** Frame JSON cru (sem E2EE) pela sessão autenticada — RPC com o supernó. */
   sendFrame(root: string, onion: string, frame: string): Promise<void>;
+  /** Cifra o backup com chave derivada da frase (ADR 0019). */
+  sealBackup(plain: string): Promise<string>;
+  /** null = backup de outra identidade ou adulterado. */
+  openBackup(blob: string): Promise<string | null>;
+  /** O contato mudou de .onion: a fila de saída passa a usar o novo e tenta já. */
+  updatePeerOnion(root: string, onion: string): void;
   /** Chave hex do banco SQLCipher (gerada e guardada no Keystore). */
   databaseKey(): string;
   parseCard(text: string): Promise<VerifiedCard>;

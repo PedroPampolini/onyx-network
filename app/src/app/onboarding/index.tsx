@@ -23,7 +23,8 @@ export default function WelcomeScreen() {
           <Icon name="lock" size={18} color={color.textSecondary} />
           <Text variant="caption" tone="secondary" style={{ flex: 1 }}>
             Ao criar a identidade você recebe uma frase de 24 palavras. Ela é a ÚNICA forma de recuperar sua conta se
-            perder ou trocar de celular. Ninguém, nem nós, consegue recuperá-la por você.
+            perder ou trocar de celular. Ninguém, nem nós, consegue recuperá-la por você. Guarde com cuidado: quem tiver
+            a frase tem a sua conta.
           </Text>
         </Card>
 

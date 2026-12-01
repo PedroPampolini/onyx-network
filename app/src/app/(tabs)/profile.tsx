@@ -145,6 +145,8 @@ export default function ProfileScreen() {
       </Card>
 
       <Card style={{ gap: 0, paddingVertical: space[1] }}>
+        <NavRow href="/mailbox" icon="mailbox" label="Mailbox de amigos" />
+        <Divider />
         <NavRow href="/contacts/blocked" icon="lock" label="Contatos bloqueados" />
         <Divider />
         <NavRow href="/lab" icon="node" label="Diagnóstico do nó" />
@@ -157,7 +159,7 @@ export default function ProfileScreen() {
   );
 }
 
-function NavRow({ href, icon, label }: { href: '/lab' | '/design-system' | '/contacts/blocked'; icon: IconName; label: string }) {
+function NavRow({ href, icon, label }: { href: '/lab' | '/design-system' | '/contacts/blocked' | '/mailbox'; icon: IconName; label: string }) {
   const { color } = useTheme();
   return (
     <Link href={href} asChild>

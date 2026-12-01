@@ -69,11 +69,21 @@ async function open(): Promise<SQLite.SQLiteDatabase> {
   const key = OnyxTor.databaseKey();
   if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('Chave do banco inválida.');
 
-  const db = await SQLite.openDatabaseAsync(DB_NAME);
-  // Chave bruta (hex) — sem derivação PBKDF2, pois já é aleatória de 256 bits.
-  await db.execAsync(`PRAGMA key = "x'${key}'";`);
-  // Falha aqui se a chave estiver errada ou se o build não tiver SQLCipher.
-  await db.getFirstAsync('SELECT count(*) FROM sqlite_master');
+  let db = await openWithKey(key);
+  try {
+    // Falha aqui se a chave estiver errada ou se o build não tiver SQLCipher.
+    await db.getFirstAsync('SELECT count(*) FROM sqlite_master');
+  } catch (e) {
+    if (!isWrongKey(e)) throw e;
+    // A chave do Keystore não abre este arquivo e nunca vai abrir. Caso típico: o backup automático do Android
+    // devolveu o banco depois de reinstalar, mas a chave ficou presa ao Keystore do aparelho/instalação antiga.
+    // O conteúdo é irrecuperável; recomeça com um banco vazio em vez de travar o app.
+    console.warn('[secureDb] banco ilegível com a chave atual; recriando vazio');
+    await db.closeAsync().catch(() => {});
+    await SQLite.deleteDatabaseAsync(DB_NAME);
+    db = await openWithKey(key);
+    await db.getFirstAsync('SELECT count(*) FROM sqlite_master');
+  }
   const cipher = await db.getFirstAsync<{ cipher_version: string }>('PRAGMA cipher_version');
   if (!cipher?.cipher_version) {
     throw new Error('Este build não tem SQLCipher; recuse gravar dados sem cifra.');
@@ -90,6 +100,19 @@ async function open(): Promise<SQLite.SQLiteDatabase> {
   }
   if (from === 0) await importLegacyContacts(db);
   return db;
+}
+
+async function openWithKey(key: string): Promise<SQLite.SQLiteDatabase> {
+  const db = await SQLite.openDatabaseAsync(DB_NAME);
+  // Chave bruta (hex) — sem derivação PBKDF2, pois já é aleatória de 256 bits.
+  await db.execAsync(`PRAGMA key = "x'${key}'";`);
+  return db;
+}
+
+/** SQLITE_NOTADB (26): "file is not a database" — com SQLCipher, é chave errada. */
+function isWrongKey(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e);
+  return /not a database|code 26/i.test(msg);
 }
 
 /** Copia contatos do banco antigo, que não era cifrado (Fase 1), e o apaga. */

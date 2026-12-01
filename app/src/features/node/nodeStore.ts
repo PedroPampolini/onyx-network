@@ -170,8 +170,26 @@ function init() {
     patchMessage(d.root, d.id, { state: 'delivered', rttMs: d.rttMs >= 0 ? d.rttMs : undefined, error: undefined });
   });
   OnyxTor.addListener('onStored', (st) => {
-    for (const id of st.ids) patchMessage(st.root, id, { state: 'stored', error: undefined });
+    // Para "guardada", o campo error leva o detalhe de ONDE (ex.: "no supernó + 2 amigos").
+    for (const id of st.ids) patchMessage(st.root, id, { state: 'stored', error: st.detail });
   });
+
+  // Mailbox de amigos: só contatos aceitos (com .onion) podem guardar/receber a lista (ADR 0018).
+  const syncFriends = () => {
+    const friends: Record<string, string> = {};
+    for (const c of contactsStore.getSnapshot()) if (c.status === 'accepted' && c.onion) friends[c.root] = c.onion;
+    const key = JSON.stringify(friends);
+    if (key === lastFriends) return;
+    lastFriends = key;
+    try {
+      OnyxTor?.setMailboxFriends(friends);
+    } catch (e) {
+      pushLog(`erro ao atualizar mailbox de amigos: ${String(e)}`);
+    }
+  };
+  let lastFriends = '';
+  contactsStore.subscribe(syncFriends);
+  contactsStore.ensureLoaded().then(syncFriends).catch(() => {});
 
   // Ao voltar para o app, busca o que chegou na mailbox enquanto estava fora.
   AppState.addEventListener('change', (s) => {
@@ -246,6 +264,11 @@ export const nodeStore = {
     updateMessages(root, (ms) => ms.filter((m) => m.id !== messageId));
     deleteMessage(messageId).catch(persistError);
     await nodeStore.send(root, onion, msg.text);
+  },
+
+  /** Linha no diagnóstico (outros módulos: backup, atualização de cartão). */
+  log(line: string) {
+    pushLog(line);
   },
 
   setOpenChat(root: string | null) {

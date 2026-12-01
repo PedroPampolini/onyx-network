@@ -81,7 +81,15 @@ export default function CreateIdentityScreen() {
             <Card>
               <Text variant="bodyStrong">Anote estas 24 palavras em papel, na ordem.</Text>
               <Text variant="caption" tone="secondary">
-                Não tire print nem guarde em nuvem. Quem tiver a frase tem a sua identidade.
+                Não tire print nem guarde em nuvem.
+              </Text>
+              <Text variant="caption" tone="danger">
+                Guarde com cuidado: se perder a frase, ninguém (nem o Onyx) consegue recuperar sua conta. E quem tiver
+                estas palavras assume o seu perfil, o seu @username e o seu endereço.
+              </Text>
+              <Text variant="caption" tone="secondary">
+                Com ela você recupera a conta e os contatos em outro celular (os contatos ficam num backup cifrado no
+                supernó, que só esta frase abre).
               </Text>
             </Card>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}>

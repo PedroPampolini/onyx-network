@@ -1,6 +1,6 @@
 # Status do projeto — onde paramos
 
-**Última atualização:** 2026-11-26 · **Branch:** `fase-3` (Fase 4a sem commit) · **Fase atual:** 4 (mensagens offline e segundo plano)
+**Última atualização:** 2026-11-26 · **Branch:** `fase-4` (4b sem commit) · **Fase atual:** 4 (mensagens offline e segundo plano)
 
 ## Resumo
 O Onyx já é um mensageiro funcional entre dois Androids reais, sem servidor:
@@ -18,7 +18,7 @@ sem ele, QR code e conversas continuam funcionando. Testado num Galaxy S24+ e nu
 | 1 — Identidade e conexão | Frase BIP-39 → chave raiz, cartão assinado (QR), handshake mútuo, contatos, pedidos de mensagem | ✅ concluída · [fase-1.md](fase-1.md) |
 | 2 — Mensageria direta | Histórico cifrado (SQLCipher), E2EE libsignal, estados de entrega, reenvio | ✅ concluída · [fase-2.md](fase-2.md) |
 | 3 — Username e descoberta | Supernó TypeScript, cartório de `@username`, log de transparência, busca com cache, remover/bloquear contatos | ✅ concluída · [fase-3.md](fase-3.md) (restauração do @ pela frase ainda não testada) |
-| 4 — Mensagens offline | Mailboxes, execução em 2º plano | 🛠️ 4a concluída (supernó como mailbox); filas duráveis implementadas, aguardando teste · [fase-4.md](fase-4.md) |
+| 4 — Mensagens offline | Mailboxes, execução em 2º plano | 🛠️ 4a (supernó como mailbox) e filas duráveis concluídas; 4b (amigos como mailbox) implementada, aguardando teste · [fase-4.md](fase-4.md) |
 | 5 — Rede social | Perfis, seguidores, feed, posts públicos/privados | planejada · [roadmap.md](roadmap.md#fase-5) |
 | 6 — Conta portátil | Backup cifrado, vários aparelhos por conta | planejada · [roadmap.md](roadmap.md#fase-6--conta-portátil) |
 | 7 — Supernó em produção | Docker, VPS, busca indexada, camada de armazenamento | planejada |
@@ -31,7 +31,9 @@ sem ele, QR code e conversas continuam funcionando. Testado num Galaxy S24+ e nu
 | `4a7f982` | `fase-1` | Fases 0 e 1 |
 | `d066ba7` | `fase-2` | Fase 2a — histórico cifrado |
 | `cace456` | `fase-2` | Fase 2b — E2EE libsignal + status/roadmap |
-| (este) | `fase-3` | Fase 3 — username, cartório, busca, entrega confiável |
+| `1d58b2b` | `fase-3` | Fase 3 — username, cartório, busca, entrega confiável |
+| `819a6a3` | `fase-4` | Fase 4a — supernó como mailbox |
+| `7318315` | `fase-4` | Fase 4 — filas duráveis |
 
 Supernó: repositório git próprio em `../Onyx-Backend` (branch `main`).
 `master` do app só tem o commit inicial. Sugestão: quando quiser, fazer merge de `fase-3` em `master` (ou abrir PR).
@@ -47,6 +49,7 @@ app/                                  App Android (Expo SDK 58, React Native 0.8
     chat/[root].tsx                   Conversa (E2EE, número de segurança, pedidos)
     card.tsx, contacts/add.tsx        Meu cartão (QR) / adicionar contato
     contacts/blocked.tsx, username.tsx  Bloqueados / escolher @username
+    mailbox.tsx                       Mailbox de amigos (guardar / usar amigos)
     lab.tsx                           Diagnóstico do nó (log)
     design-system.tsx                 Catálogo vivo do design system
   src/design-system/                  Obsidian: tokens, temas claro/escuro, componentes
@@ -57,17 +60,19 @@ app/                                  App Android (Expo SDK 58, React Native 0.8
       PeerLink.kt                     Protocolo de rede (handshake, bundle, msg/ack/nack, entrega confiável)
       Mailbox.kt, MailboxEnvelope.kt  Supernó como mailbox (RPC nativo, depósito, busca, recibos, chaves)
       Outbox.kt                       Filas duráveis (saída com novas tentativas, entrada até gravar)
+      MailboxHost.kt                  Caixas guardadas para amigos + servidor do 2º .onion (sem handshake)
+      ContactMailboxes.kt             Pedido/concessão/lista de mailbox, selo por amigo, cliente anônimo
       KeyVault.kt                     Segredos cifrados pelo Android Keystore
       identity/                       BIP-39, Ed25519, cartão, handshake, certificado de @ e log (Merkle)
       e2ee/                           libsignal: SignalStore, E2ee, padding
-    android/src/test/                 35 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox, filas)
+    android/src/test/                 52 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox, filas, mailbox de amigos, .onion derivado e backup)
 docs/                                 Este status, roadmap, fases, ADRs, design system, desenvolvimento
 protocol/test-vectors/v1.json         Vetores do protocolo (gerados pelo supernó, conferidos pelo Kotlin)
 ../Onyx-Backend/                      Supernó Node/TS (git próprio): Tor, handshake, cartório, log — ver README de lá
 ```
 
 ## Decisões
-Todas em [decisions/](decisions/README.md) (ADRs 0001–0017). As respostas do proprietário às "decisões em aberto"
+Todas em [decisions/](decisions/README.md) (ADRs 0001–0019). As respostas do proprietário às "decisões em aberto"
 da especificação estão nesses ADRs.
 
 ## Pendências técnicas conhecidas
@@ -76,8 +81,7 @@ Não bloqueiam, mas precisam ser tratadas antes de produção:
 - **Rotação** da signed prekey e da Kyber prekey (hoje fixas, id 1).
 - **Execução em segundo plano** (Foreground Service) — adiada por decisão do proprietário; o nó só vive com o app
   aberto (ADR 0007, 0017).
-- **Backup cifrado** de contatos/histórico para trocar de celular (ADR 0009) — hoje restaurar a frase recupera só a
-  identidade.
+- **Backup das conversas** (ADR 0019 cobre só contatos) e réplica do backup em vários supernós.
 - **Multiaparelho** (endereço Signal fixo no aparelho 1).
 - **Lint** (`expo lint`) não configurado.
 - **Busca de usuários indexada** no supernó (hoje só nome exato) — ver roadmap.
@@ -88,6 +92,8 @@ Não bloqueiam, mas precisam ser tratadas antes de produção:
 - Testar a recuperação do `@username` ao restaurar a frase.
 - Atualizar `tor-android` para a série 0.4.9 quando o toolchain do Expo suportar compileSdk 37.x (ADR 0002).
 - Nome do módulo nativo (`onyx-tor`) hoje cobre mais que Tor — renomear para `onyx-node` em algum momento.
+- Mailbox de amigos (ADR 0018): rotação do `.onion` de mailbox e do token de depósito; preferir anfitriões
+  sempre ativos (depende do Foreground Service).
 
 ## Medições registradas
 - Bootstrap do Tor: ~5–30 s; conexão a `.onion`: 8–15 s (S24+); antes da Fase 1, Redmi → S24+ chegou a 109 s.
@@ -98,4 +104,5 @@ Não bloqueiam, mas precisam ser tratadas antes de produção:
 1. Ler [desenvolvimento.md](desenvolvimento.md) (como rodar, builds, testes) — para limpar o ambiente, skill
    `limpar-ambiente-dev`.
 2. Subir o supernó quando for usar username/busca: `cd ../Onyx-Backend && npm start`.
-3. **Fase 4:** testar a 4a pelo roteiro de [fase-4.md](fase-4.md); depois 4b (contatos como mailbox) e 4c (segundo plano).
+3. **Fase 4:** testar a 4b pelo roteiro de [fase-4.md](fase-4.md#roteiro-de-teste-4b); com isso a Fase 4 fecha
+   (Foreground Service adiado). Depois: Fase 5 (rede social).

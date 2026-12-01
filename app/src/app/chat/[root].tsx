@@ -200,7 +200,7 @@ export default function ChatScreen() {
                   m.state === 'failed'
                     ? 'toque para reenviar'
                     : m.state === 'stored'
-                      ? 'no supernó'
+                      ? (m.error ?? 'no supernó')
                       : m.state === 'queued'
                         ? undefined
                       : m.rttMs != null

@@ -33,7 +33,8 @@ import java.util.concurrent.TimeUnit
  *      {"t":"msg","id":"<uuid>","ty":2|3,"ct":"<b64>"}     conteúdo: {"text","ts"} com padding
  *      {"t":"ack","id":"<uuid>"}
  *      {"t":"nack","id":"<uuid>","reason":"..."}            destino não conseguiu decifrar
- *    Conteúdo cifrado: {"text","ts"} (mensagem) ou {"k":"rcpt","ids":[...]} (recibo de entrega).
+ *    Conteúdo cifrado: {"text","ts"} (mensagem), {"k":"rcpt","ids":[...]} (recibo de entrega) ou
+ *    {"k":"mbx-…",…} (controle da mailbox de amigos, ADR 0018 — nunca aparece na conversa).
  * 4) Destino inalcançável: as mensagens vão para a mailbox (MailboxService, ADR 0016).
  *
  * O transporte do Tor continua por baixo (defesa em profundidade).
@@ -67,6 +68,8 @@ internal interface PeerEvents {
   /** Mensagens (id, conteúdo) que não chegaram direto: o nó tenta a mailbox (ADR 0016). */
   fun onUndeliverable(root: String, msgs: List<Pair<String, ByteArray>>, reason: String)
   fun onE2ee(root: String, state: String, detail: String?)
+  /** Mensagem de controle cifrada (corpo com "k", ex.: pedidos de mailbox — ADR 0018). Já deduplicada. */
+  fun onControl(root: String, body: JSONObject)
   /** Frame de tipo não tratado aqui (ex.: respostas "rpc-r" do supernó) — repassado ao JS. */
   fun onFrame(root: String, frame: JSONObject)
   fun log(line: String)
@@ -416,6 +419,7 @@ internal class PeerHub(
             }
             if (!remember(id)) return@execute // duplicata — confirma de novo, mas não exibe
             events.onE2ee(root, "ready", null)
+            if (body.optString("k").isNotEmpty()) { events.onControl(root, body); return@execute }
             events.onInboundMessage(session.peer, id, body.optString("text").take(Wire.MAX_TEXT_CHARS), body.optLong("ts"))
           } catch (e: org.signal.libsignal.protocol.DuplicateMessageException) {
             session.send(JSONObject().put("t", "ack").put("id", id).toString())

@@ -56,6 +56,11 @@ sumido, baixar de https://adoptium.net (zip, sem instalar).
 - `tor-android` 0.4.9.x exige compileSdk 37.x; usamos 0.4.8.22.
 - `create-expo-module` trava pedindo input no terminal deste ambiente; o módulo foi criado à mão.
 - `react-dom` precisou ser fixado em 19.3.0 (conflito de peer com o expo-router).
+- **"Error code 26: file is not a database" depois de reinstalar:** o backup automático do Android devolvia o banco
+  e as SharedPreferences, mas a chave do Keystore não volta junto, então o banco cifrado ficava ilegível. Corrigido
+  (2026-11-26) com `android.allowBackup: false` no `app.json`. Além disso, `secureDb` recria o banco vazio quando a
+  chave não abre o arquivo. Num aparelho que já pegou o backup: Configurações → Apps → Onyx → Limpar armazenamento e
+  restaurar a frase de novo.
 - Pasta `app/android` às vezes fica "busy": rodar `./gradlew --stop` e sair da pasta antes de apagar.
 - **Campo controlado que reescreve o texto no Android** (ex.: forçar minúsculas) duplica letras ao digitar rápido
   ("pppepedpedrpedro"): o teclado reaplica seu buffer de composição. Usar `keyboardType="visible-password"`
