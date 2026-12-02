@@ -248,14 +248,14 @@ async function renderDbGeral() {
   const chips = r.nodes.map((n) => `<div class="chip"><span class="dot ${n.running ? 'ok' : ''}" style="display:inline-block;margin-right:6px"></span><b>${n.name}</b> <span>${n.records} registros</span></div>`).join('');
   const badge = (name, h, expected) => {
     const cls = expected ? (h.handoff ? 'warn' : 'ok') : 'warn';
-    const what = [h.entry ? `${h.entry} posts${h.deleted ? ` (${h.deleted} apag.)` : ''}` : '', h.head !== null ? `cabeça #${h.head}` : '', h.backup ? 'backup' : ''].filter(Boolean).join(' · ');
+    const what = [h.entry ? `${h.entry} posts${h.deleted ? ` (${h.deleted} apag.)` : ''}` : '', h.head !== null ? `cabeça #${h.head}` : '', h.backup ? 'guardado' : ''].filter(Boolean).join(' · ');
     return `<span class="tag ${cls}" title="${expected ? 'responsável' : 'não é responsável (entregando / sobra)'}${h.handoff ? ' — marcado para entregar' : ''}">${name}: ${what}</span>`;
   };
   const rows = r.authors.map((a) => {
     const ok = !a.missing.length && !a.extra.length;
     const st = ok ? '<span class="tag ok">ok</span>' : [a.missing.length ? `<span class="tag bad">falta em ${a.missing.join(', ')}</span>` : '', a.extra.length ? `<span class="tag warn">sobra em ${a.extra.join(', ')}</span>` : ''].join(' ');
     const held = Object.entries(a.holders).map(([n, h]) => badge(n, h, a.expected.includes(n))).join(' ');
-    return `<tr><td class="mono" title="${esc(a.author)}">${esc(a.author.slice(0, 12))}…</td><td>${a.kind === 'backup' ? 'backup' : 'posts'}</td><td>${a.expected.join(', ')}</td><td style="white-space:normal">${held}</td><td style="white-space:normal">${st}</td></tr>`;
+    return `<tr><td class="mono" title="${esc(a.author)}">${esc(a.author.slice(0, 12))}…</td><td>${({ log: 'posts', backup: 'backup', profile: 'perfil', name: 'nome', card: 'cartão', blob: 'foto' })[a.kind] ?? a.kind}</td><td>${a.expected.join(', ')}</td><td style="white-space:normal">${held}</td><td style="white-space:normal">${st}</td></tr>`;
   }).join('');
   el('dbgbody').innerHTML = `<div class="cards" style="margin-top:4px">${chips}</div>
     <p class="hl-dim" style="margin:4px 0 10px">"Deveria estar em" = os 3 supernós mais próximos da chave do autor, calculado entre os supernós <b>${r.basis}</b>. "Sobra" logo depois de um supernó novo entrar é normal: quem deixou de ser responsável entrega e só apaga depois do prazo (5 min no teste).</p>

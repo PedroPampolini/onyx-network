@@ -12,7 +12,7 @@ import { makeTransport } from '../src/net/transport.ts';
 import { Observer } from '../src/observer/observer.ts';
 import { encodeCard, issueCard } from '../src/protocol/card.ts';
 import { b64, publicKey, randomBytes } from '../src/protocol/crypto.ts';
-import { Registry } from '../src/registry/registry.ts';
+import { Cards } from '../src/cards.ts';
 import { ConnStats, startServer } from '../src/server.ts';
 import { onion } from './helpers.ts';
 
@@ -37,7 +37,7 @@ async function mkNode(name: string, seeds: string[]) {
   const card = issueCard(seed, publicKey(randomBytes(32)), onion('x'), name, Date.now());
   const wss = await startServer({
     port: 0,
-    registry: new Registry(db, seed, b64(publicKey(seed))),
+    cards: new Cards(db),
     mailbox: new Mailbox(db),
     backups: new Backups(db),
     myCard: () => card,

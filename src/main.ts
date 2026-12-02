@@ -9,12 +9,12 @@ import { loadOrCreateKeys } from './identity.ts';
 import { log } from './log.ts';
 import { encodeCard, issueCard, type IdentityCard } from './protocol/card.ts';
 import { Backups } from './backup/backup.ts';
+import { Cards } from './cards.ts';
 import { Mailbox } from './mailbox/mailbox.ts';
 import { Network, NET_PROFILES } from './net/network.ts';
 import { signNodeRecord } from './net/nodeRecord.ts';
 import { RecordStore } from './net/store.ts';
 import { makeTransport } from './net/transport.ts';
-import { Registry } from './registry/registry.ts';
 import { ConnStats, startServer } from './server.ts';
 import { startTor, type TorHandle } from './tor.ts';
 
@@ -23,7 +23,7 @@ mkdirSync(config.dataDir, { recursive: true });
 const keys = loadOrCreateKeys(config.dataDir);
 const db = new DatabaseSync(join(config.dataDir, 'supernode.db'));
 db.exec('PRAGMA journal_mode = WAL;');
-const registry = new Registry(db, keys.rootSeed, keys.root);
+const cards = new Cards(db);
 const mailbox = new Mailbox(db);
 const backups = new Backups(db);
 const store = new RecordStore(db);
@@ -42,7 +42,7 @@ let network: Network | null = null;
 
 const server = await startServer({
   port: config.port,
-  registry,
+  cards,
   mailbox,
   backups,
   myCard: () => card!,
@@ -107,8 +107,7 @@ console.log(`nome          : ${network.self.name}`);
 console.log(`endereço      : ${direct ? addr : `${addr}.onion`}`);
 console.log(`id na rede    : ${network.selfId.toString('hex').slice(0, 16)}…  (perfil ${config.netProfile})`);
 console.log(`sementes      : ${config.seeds.length ? config.seeds.map((s) => s.slice(0, 8) + '…').join(', ') : '(nenhuma: rede nova)'}`);
-console.log(`chave cartório: ${keys.root}`);
-console.log(`usernames     : ${registry.size}`);
+console.log(`chave        : ${keys.root}`);
 if (tor) {
   console.log('\nNo app (app/app.json → expo.extra.supernode):');
   console.log(JSON.stringify({ onion: tor.onion, registryKey: keys.root }, null, 2));

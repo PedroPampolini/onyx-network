@@ -7,6 +7,7 @@ import { b64, publicKey, randomBytes, unb64 } from './protocol/crypto.ts';
 import { signNodeRecord } from './net/nodeRecord.ts';
 import type { LogRead, Network } from './net/network.ts';
 import { dhtKey, recHash, signRec, type Rec } from './net/records.ts';
+import { isValidName, mineTag, normalizeName } from './net/tag.ts';
 import type { RecordStore } from './net/store.ts';
 import type { ConnStats } from './server.ts';
 import { isHex32 } from './net/xor.ts';
@@ -114,6 +115,9 @@ const HELP = `comandos:
   teste-post [autor] <texto>  publica um post com o seu texto (autor de teste nº, padrão 1)
   teste-apagar <autor> <nº>   apaga o post nº daquele autor de teste
   teste-autores               lista os autores de teste deste supernó
+  teste-perfil <nº> <nome> [exibição]  perfil + nome#tag do autor de teste (minera a tag de cada nome novo)
+  perfil <autor>              perfil pela rede (o mais novo entre os responsáveis)
+  nomes <nome>                busca por nome pela rede (lista nome#tag de todos)
   ler <autor>                 lê o log PELA REDE como o app vai ler: cabeça → entradas → corrente de prev
                               (autor = chave completa, prefixo, ou nº de um autor de teste deste supernó)
   teste-join-falso [n]        n pedidos de entrada com endereço que não existe`;
@@ -215,6 +219,23 @@ export async function command(ctx: AdminCtx, line: string): Promise<string> {
       return testPublish(ctx, Number(args[0]) || 50, Number(args[1]) || 5);
     case 'ler':
       return readLogText(ctx, args[0] ?? '');
+    case 'teste-perfil': {
+      if (!/^\d+$/.test(args[0] ?? '') || !args[1]) return 'uso: teste-perfil <autor nº> <nome> [nome de exibição…]   ex.: teste-perfil 1 pedro Pedro M.';
+      return testProfile(ctx, Number(args[0]), args[1], args.slice(2).join(' '));
+    }
+    case 'perfil': {
+      const author = resolveAuthor(ctx, args[0] ?? '');
+      if (Array.isArray(author)) return 'uso: perfil <autor: nº de teste, prefixo conhecido ou chave completa>';
+      const p = await ctx.net.profile(author);
+      if (!p) return 'nenhum responsável tem perfil desse autor';
+      const b = p.rec.body;
+      return `${b.display || b.name}  ${b.name}#${b.tag}\nbio: ${b.bio || '—'}\nfoto: ${b.photo || '—'}\natualizado: ${new Date(p.rec.ts).toISOString()}\nde: ${p.from.join(', ')}${p.stale.length ? `  ·  atrasados: ${p.stale.join(', ')}` : ''}\nautor: ${author}`;
+    }
+    case 'nomes': {
+      if (!args[0]) return 'uso: nomes <nome>   (busca pela rede, como o app)';
+      const list = await ctx.net.searchName(args[0]);
+      return list.length ? list.map((x) => `${x.name}#${x.tag}  ${x.author}`).join('\n') : 'ninguém com esse nome';
+    }
     case 'teste-autores':
       return testAuthors(ctx);
     case 'teste-post': {
@@ -261,7 +282,15 @@ async function testPublish(ctx: AdminCtx, posts: number, authors: number): Promi
   return `${total} post(s) publicados\n${out.join('\n')}`;
 }
 
-type TestAuthor = { seed: string; seq: number; hash: string; hashes?: Record<number, string> };
+type TestAuthor = {
+  seed: string;
+  seq: number;
+  hash: string;
+  hashes?: Record<number, string>;
+  /** Nome de usuário atual e a prova de cada nome já usado (a tag é da chave E do nome — tag v2). */
+  name?: string;
+  tags?: Record<string, { nonce: string; tag: string }>;
+};
 const authorsFile = (ctx: AdminCtx) => join(ctx.dataDir, 'test-authors.json');
 const loadAuthors = (ctx: AdminCtx): TestAuthor[] => (existsSync(authorsFile(ctx)) ? JSON.parse(readFileSync(authorsFile(ctx), 'utf8')) : []);
 const saveAuthors = (ctx: AdminCtx, list: TestAuthor[]) => writeFileSync(authorsFile(ctx), JSON.stringify(list, null, 2));
@@ -269,7 +298,7 @@ const saveAuthors = (ctx: AdminCtx, list: TestAuthor[]) => writeFileSync(authors
 function testAuthors(ctx: AdminCtx): string {
   const list = loadAuthors(ctx);
   if (!list.length) return '(nenhum autor de teste ainda — use teste-post ou teste-publicar)';
-  return list.map((a, i) => `${i + 1}  ${b64(publicKey(unb64(a.seed)))}  ${a.seq} entrada(s)`).join('\n');
+  return list.map((a, i) => `${i + 1}  ${b64(publicKey(unb64(a.seed)))}  ${a.seq} entrada(s)${a.name ? `  ${a.name}#${a.tags?.[a.name]?.tag}` : ''}`).join('\n');
 }
 
 /** Um post com texto livre, do autor de teste nº `idx` (cria o autor se não existir). */
@@ -304,6 +333,35 @@ async function testDelete(ctx: AdminCtx, idx: number, seq: number): Promise<stri
   const r = await ctx.net.publish([e, signRec(seed, 'head', Date.now(), { seq: a.seq, hash: a.hash })]);
   saveAuthors(ctx, list);
   return `post #${seq} do autor ${idx} apagado (entrada #${a.seq}) em ${r.nodes.join(', ') || 'nenhum supernó!'}`;
+}
+
+/** Perfil + entrada no índice de nomes para um autor de teste (minera a tag de cada nome novo, ~3 s em média). */
+async function testProfile(ctx: AdminCtx, idx: number, rawName: string, display: string): Promise<string> {
+  const name = normalizeName(rawName);
+  if (!isValidName(name)) return 'nome inválido: 3 a 20 de a-z, 0-9, "_" e "." (sem começar/terminar com ponto)';
+  const list = loadAuthors(ctx);
+  while (list.length < idx) list.push({ seed: b64(randomBytes(32)), seq: 0, hash: '' });
+  const a = list[idx - 1];
+  const seed = unb64(a.seed);
+  const author = b64(publicKey(seed));
+  const t0 = Date.now();
+  a.tags ??= {};
+  if (!a.tags[name]) {
+    const m = await mineTag(author, name);
+    a.tags[name] = { nonce: m.nonce, tag: m.tag };
+  }
+  const t = a.tags[name];
+  const mined = Date.now() - t0;
+  const recs: Rec[] = [];
+  const now = Date.now();
+  const old = a.name && a.name !== name ? a.tags[a.name] : undefined;
+  if (old) recs.push(signRec(seed, 'name', now, { name: a.name!, tag: old.tag, nonce: old.nonce, active: false }));
+  recs.push(signRec(seed, 'name', now, { name, tag: t.tag, nonce: t.nonce, active: true }));
+  recs.push(signRec(seed, 'profile', now, { name, display: display.trim().slice(0, 40), bio: '', photo: '', tag: t.tag, nonce: t.nonce }));
+  const r = await ctx.net.publish(recs);
+  a.name = name;
+  saveAuthors(ctx, list);
+  return `${name}#${t.tag} (autor ${idx}, ${short(author)}) publicado em ${r.nodes.join(', ')}${mined > 50 ? `  ·  tag minerada em ${mined} ms` : ''}`;
 }
 
 /** Resolve o autor: chave completa, nº de autor de teste deste supernó, ou prefixo conhecido aqui. */

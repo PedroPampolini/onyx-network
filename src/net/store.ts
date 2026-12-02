@@ -12,6 +12,8 @@ export type DeletedMark = { seq: number; hash: string; prev: string; deleted: tr
 
 /** Cota por autor em cada supernó (o celular do autor guarda a cópia completa e republica). */
 export const DEFAULT_QUOTA_BYTES = 20 * 1024 * 1024;
+/** Índice de nomes: no máximo esta quantidade de contas por nome em cada supernó (antispam). */
+export const MAX_PER_NAME = 1000;
 
 const itemId = (type: string, author: string, slot: string) => `${type}|${author}|${slot}`;
 
@@ -60,8 +62,15 @@ export class RecordStore {
     if (cur) {
       if (cur.hash === info.hash) return { stored: false, reason: 'já guardado' };
       if (rec.type === 'entry') return { stored: false, reason: 'conflito: já existe outra entrada com esse número' };
+      // Imagem: o endereço é o hash dos bytes — outra cópia (de outro autor) é a mesma imagem.
+      if (rec.type === 'blob') return { stored: false, reason: 'já guardado' };
       if (cur.ver > info.ver) return { stored: false, reason: 'já existe uma versão mais recente' };
       if (cur.ver === info.ver) return { stored: false, reason: 'conflito de versão' };
+    }
+
+    if (!cur && rec.type === 'name') {
+      const n = (this.db.prepare("SELECT COUNT(*) AS n FROM dht_records WHERE type = 'name' AND dkey = ?").get(info.dkey.toString('hex')) as { n: number }).n;
+      if (n >= MAX_PER_NAME) return { stored: false, reason: 'limite de contas com este nome neste supernó' };
     }
 
     // Entrada já apagada pelo autor: guarda só a marca, nunca o conteúdo.
@@ -132,6 +141,24 @@ export class RecordStore {
     const r = this.db.prepare("SELECT rec FROM dht_records WHERE type = ? AND author = ? AND slot = ''").get(type, author) as
       | { rec: string | null }
       | undefined;
+    return r?.rec ? (JSON.parse(r.rec) as Rec) : null;
+  }
+
+  /** Contas que usam este nome (só as ativas), as mais recentes primeiro. */
+  names(dkeyHex: string, limit = 200): Rec[] {
+    return (
+      this.db
+        .prepare("SELECT rec FROM dht_records WHERE type = 'name' AND dkey = ? ORDER BY ver DESC LIMIT 1000")
+        .all(dkeyHex) as { rec: string }[]
+    )
+      .map((r) => JSON.parse(r.rec) as Rec)
+      .filter((r) => r.body.active === true)
+      .slice(0, limit);
+  }
+
+  /** Imagem pelo hash dos bytes. */
+  blob(hash: string): Rec | null {
+    const r = this.db.prepare("SELECT rec FROM dht_records WHERE type = 'blob' AND slot = ?").get(hash) as { rec: string | null } | undefined;
     return r?.rec ? (JSON.parse(r.rec) as Rec) : null;
   }
 

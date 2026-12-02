@@ -1,16 +1,17 @@
 # Onyx-Backend (supernó)
 
-Supernó **opcional** do Onyx em Node.js + TypeScript: cartório de `@username` + log de transparência e busca.
-Fala o mesmo protocolo dos celulares e é acessível **só por `.onion`**. O app funciona com ele offline
-(só registrar/buscar username precisa dele).
+Supernó do Onyx em Node.js + TypeScript. Vários supernós formam uma rede (Kademlia) que guarda perfis, nomes
+(`nome#tag`), posts e backups como registros **assinados pelo autor** ou **cifrados pelo aparelho**. Também faz
+mailbox para quem está offline. Fala o mesmo protocolo dos celulares e é acessível **só por `.onion`**.
 
 ## Rodar (desenvolvimento, Windows, sem Docker)
 ```bash
 npm install
 npm run setup:tor   # 1ª vez: baixa o Tor Expert Bundle oficial para ./tor-bin (confere SHA-256)
-npm start           # sobe o Tor + o servidor; imprime o .onion e a chave do cartório
+npm start           # sobe o Tor + o servidor; imprime o .onion e a chave do supernó
 ```
-- `npm test` — 40 testes (protocolo, cartório, Merkle, handshake, mailbox, backup, registros, rede de supernós, observador).
+- `npm test` — testes de protocolo, handshake, mailbox, backup, registros, tag/perfil, rede de supernós e observador
+  (os arquivos rodam em sequência: a rede usa prazos curtos e a tag usa Argon2).
 - `npm run vectors` — regenera `../Onyx/protocol/test-vectors/v1.json` (vetores conferidos pelo Kotlin do app).
 - `npm run typecheck`.
 
@@ -55,8 +56,8 @@ Não é supernó: explora devagar (1 busca por intervalo), guarda o que viu em c
 tamanho estimado da rede, os supernós vistos e vivos, as versões, a divulgação de um supernó e a saúde de um autor.
 
 ## Dados (`./data`, fora do git)
-- `identity.json` — **chaves do supernó/cartório. Faça backup.** Perder = perder o cartório.
-- `supernode.db` — usernames, log, últimos cartões.
+- `identity.json` — **chaves do supernó. Faça backup.** Perder = o supernó vira outro (outro ID e `.onion`).
+- `supernode.db` — registros da rede, tabela de supernós, mailbox, backups, últimos cartões.
 - `tor/hs` — chave do Onion Service (`.onion` fixo).
 
 ## Docker (futuro)
@@ -72,11 +73,10 @@ src/tor.ts             Tor (spawn/external) e Onion Service
 src/server.ts          WebSocket: handshake + RPC
 src/identity.ts        chaves do supernó
 src/protocol/          cartão, handshake, crypto (idênticos ao app)
-src/registry/          username, certificado, Merkle, cartório
 src/net/               rede de supernós: Kademlia, entrada, registros, replicação, transporte (Tor/direto)
 src/admin.ts           admin local (127.0.0.1 + token)
 scripts/               setup-tor, gen-vectors, cluster, painel
 test/                  node:test
 ```
 
-Decisões: `../Onyx/docs/decisions/0003`, `0004`, `0014`, `0015`, `0016`, `0019`, `0020`. Licença: AGPL-3.0-or-later.
+Decisões: `../Onyx/docs/decisions/0004`, `0014`, `0016`, `0019`, `0020`, `0021` (o cartório do `0015` foi removido). Licença: AGPL-3.0-or-later.

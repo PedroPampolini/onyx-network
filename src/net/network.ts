@@ -3,7 +3,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { log } from '../log.ts';
 import { b64, randomBytes, signEd25519, unb64, verifyEd25519 } from '../protocol/crypto.ts';
 import { challengeBytes, checkNodeRecord, label, NetError, nodeId, type NodeRecord } from './nodeRecord.ts';
-import { checkRec, dhtKey, logLabel, RecError, type Rec } from './records.ts';
+import { checkRec, dhtKey, logLabel, RecError, type Rec, type RecInfo } from './records.ts';
+import { isValidName, normalizeName, TagError, TagVerifier } from './tag.ts';
 import type { RecordStore, SyncItem } from './store.ts';
 import type { Transport } from './transport.ts';
 import { bucketIndex, cmpDist, isHex32 } from './xor.ts';
@@ -121,6 +122,7 @@ export class Network {
   private checking = new Set<string>();
   private timers: NodeJS.Timeout[] = [];
   private busy = { ping: false, sync: false, join: false };
+  private readonly tags = new TagVerifier();
   /** Quando este supernó conseguiu pedir entrada (ou é o primeiro da rede). */
   joinedAt: number | null = null;
   joinedVia = '';
@@ -204,21 +206,31 @@ export class Network {
       }
       case 'rec.put': {
         const info = checkRec(args.rec, this.now());
-        const res = this.o.store.put(info, this.now());
+        const res = await this.putChecked(info);
         const responsible = this.closest(info.dkey, this.k, true).some((r) => r.key === this.self.key);
         return { ...res, responsible };
       }
       case 'rec.putMany': {
         const list = Array.isArray(args.recs) ? args.recs.slice(0, 100) : [];
-        return {
-          results: list.map((raw) => {
-            try {
-              return this.o.store.put(checkRec(raw, this.now()), this.now());
-            } catch (e) {
-              return { stored: false, reason: e instanceof RecError ? e.message : 'inválido' };
-            }
-          }),
-        };
+        const results = [];
+        for (const raw of list) {
+          try {
+            results.push(await this.putChecked(checkRec(raw, this.now())));
+          } catch (e) {
+            results.push({ stored: false, reason: e instanceof RecError || e instanceof TagError ? e.message : 'inválido' });
+          }
+        }
+        return { results };
+      }
+      case 'name.search': {
+        this.countRead();
+        const name = normalizeName(String(args.name ?? ''));
+        if (!isValidName(name)) throw new NetError('nome inválido');
+        return { entries: this.o.store.names(dhtKey(`name:${name}`).toString('hex')) };
+      }
+      case 'rec.blob': {
+        this.countRead();
+        return { rec: this.o.store.blob(String(args.hash ?? '')) };
       }
       case 'rec.get': {
         this.countRead();
@@ -238,6 +250,14 @@ export class Network {
       default:
         throw new NetError('operação desconhecida');
     }
+  }
+
+  /** Grava depois das conferências assíncronas (prova da tag de perfil/nome). */
+  private async putChecked(info: RecInfo) {
+    if (info.tagProof && !(await this.tags.check(info.rec.author, info.tagProof.name, info.tagProof.nonce, info.tagProof.tag))) {
+      return { stored: false, reason: 'prova da tag não confere' };
+    }
+    return this.o.store.put(info, this.now());
   }
 
   private countRead() {
@@ -571,7 +591,7 @@ export class Network {
       const targets = await this.lookup(g.dkey);
       for (const t of targets) {
         if (t.key === this.self.key) {
-          for (const r of g.recs) if (this.o.store.put(checkRec(r, this.now()), this.now()).stored) stored++;
+          for (const r of g.recs) if ((await this.putChecked(checkRec(r, this.now()))).stored) stored++;
           names.add(t.name);
           continue;
         }
@@ -671,6 +691,65 @@ export class Network {
       this.busy.sync = false;
     }
     return { pushed };
+  }
+
+  // ---------------------------------------------------------------- perfis e nomes (como o app vai ler)
+
+  private ask(n: NodeRecord, op: string, args: Record<string, unknown>): Promise<any> {
+    return n.key === this.self.key ? this.handle(op, args) : this.o.transport.call(n.addr, op, args);
+  }
+
+  /** Busca por nome: pergunta aos K responsáveis por "name:<nome>", junta por autor e confere tudo. */
+  async searchName(input: string): Promise<{ name: string; tag: string; author: string; ts: number }[]> {
+    const name = normalizeName(input);
+    if (!isValidName(name)) throw new NetError('nome inválido');
+    const targets = await this.lookup(dhtKey(`name:${name}`));
+    const best = new Map<string, Rec>();
+    await Promise.all(
+      targets.map(async (n) => {
+        try {
+          const r = await this.ask(n, 'name.search', { name });
+          for (const raw of Array.isArray(r?.entries) ? r.entries : []) {
+            try {
+              const info = checkRec(raw, this.now());
+              if (info.rec.type !== 'name' || info.rec.body.name !== name || !info.tagProof) continue;
+              if (!(await this.tags.check(info.rec.author, info.tagProof.name, info.tagProof.nonce, info.tagProof.tag))) continue;
+              const cur = best.get(info.rec.author);
+              if (!cur || cur.ts < info.rec.ts) best.set(info.rec.author, info.rec);
+            } catch {
+              /* registro inválido: ignora */
+            }
+          }
+        } catch {
+          /* responsável fora do ar */
+        }
+      }),
+    );
+    return [...best.values()]
+      .filter((r) => r.body.active === true)
+      .map((r) => ({ name, tag: String(r.body.tag), author: r.author, ts: r.ts }));
+  }
+
+  /** Perfil mais novo e válido entre os K responsáveis. */
+  async profile(author: string): Promise<{ rec: Rec; from: string[]; stale: string[] } | null> {
+    const targets = await this.lookup(dhtKey(`profile:${author}`));
+    const got: { n: NodeRecord; rec: Rec }[] = [];
+    await Promise.all(
+      targets.map(async (n) => {
+        try {
+          const r = await this.ask(n, 'rec.get', { type: 'profile', author });
+          if (!r?.rec) return;
+          const info = checkRec(r.rec, this.now());
+          if (info.rec.type !== 'profile' || info.rec.author !== author || !info.tagProof) return;
+          if (await this.tags.check(author, info.tagProof.name, info.tagProof.nonce, info.tagProof.tag)) got.push({ n, rec: info.rec });
+        } catch {
+          /* ignora */
+        }
+      }),
+    );
+    if (!got.length) return null;
+    const best = got.reduce((a, b) => (b.rec.ts > a.rec.ts ? b : a)).rec;
+    return { rec: best, from: got.filter((g) => g.rec.ts === best.ts).map((g) => g.n.name), stale: got.filter((g) => g.rec.ts < best.ts).map((g) => g.n.name) };
   }
 
   // ---------------------------------------------------------------- leitura de um log (como o app vai ler)

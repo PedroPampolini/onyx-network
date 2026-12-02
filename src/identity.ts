@@ -5,12 +5,12 @@ import { b64, publicKey, randomBytes, unb64 } from './protocol/crypto.ts';
 
 /**
  * Chaves do supernó (geradas na 1ª execução, em DATA_DIR/identity.json):
- *  - root: identidade do supernó E chave do cartório (assina certificados de @username e o log).
+ *  - root: identidade do supernó na rede (registro de supernó, desafios) e no handshake com os apps.
  *    O app fixa essa chave pública (app.json → extra.supernode.registryKey).
  *  - device: prova a identidade no handshake (como nos celulares).
  *
  * Desenvolvimento: arquivo em texto claro com permissão restrita. Produção: secret do Docker/KMS.
- * PERDER root = perder o cartório (novos certificados não validariam no app). Faça backup do DATA_DIR.
+ * PERDER root = o supernó vira outro (outro ID na rede; o app.json que aponta para ele precisa mudar).
  */
 export type NodeKeys = { rootSeed: Buffer; deviceSeed: Buffer; root: string; device: string };
 

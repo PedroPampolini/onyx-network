@@ -10,9 +10,10 @@ import { dhtKey, logLabel, recHash, signRec, type Rec } from '../src/net/records
 import { RecordStore } from '../src/net/store.ts';
 import { makeTransport } from '../src/net/transport.ts';
 import { cmpDist } from '../src/net/xor.ts';
+import { mineTag } from '../src/net/tag.ts';
 import { encodeCard, issueCard } from '../src/protocol/card.ts';
 import { b64, publicKey, randomBytes } from '../src/protocol/crypto.ts';
-import { Registry } from '../src/registry/registry.ts';
+import { Cards } from '../src/cards.ts';
 import { ConnStats, startServer } from '../src/server.ts';
 import { onion } from './helpers.ts';
 
@@ -22,7 +23,8 @@ import { onion } from './helpers.ts';
 const TIMING: NetTiming = {
   probationMs: 400,
   pingEveryMs: 100,
-  deadAfterMs: 900,
+  // Folgado o bastante para a CPU ocupada (mineração de tag com Argon2 no mesmo processo) não derrubar ninguém.
+  deadAfterMs: 2500,
   syncEveryMs: 250,
   graceMs: 300,
   joinCooldownMs: 100,
@@ -44,7 +46,7 @@ async function mkNode(name: string, seeds: string[], limits: NetLimits = LIMITS)
   const card = issueCard(seed, publicKey(randomBytes(32)), onion('x'), name, Date.now());
   const wss = await startServer({
     port: 0,
-    registry: new Registry(db, seed, b64(publicKey(seed))),
+    cards: new Cards(db),
     mailbox: new Mailbox(db),
     backups: new Backups(db),
     myCard: () => card,
@@ -162,6 +164,37 @@ test('rede de supernós: entrada, quarentena, réplicas, 7º supernó, queda', a
     const third = r.nodes.find((n) => n.name === resp[2].name)!;
     assert.ok(third.head === 4 || third.note === 'atrasado', JSON.stringify(third));
     assert.equal(JSON.stringify(r).includes('vou apagar'), false);
+  });
+
+  await t.test('perfil e busca por nome pela rede (dois "pedro", tags diferentes; prova falsa é recusada)', async () => {
+    const people = await Promise.all(
+      ['Pedro A', 'Pedro B'].map(async (display) => {
+        const seed = randomBytes(32);
+        const author = b64(publicKey(seed));
+        const { nonce, tag } = await mineTag(author, 'pedro');
+        const now = Date.now();
+        await nodes[1].net.publish([
+          signRec(seed, 'name', now, { name: 'pedro', tag, nonce, active: true }),
+          signRec(seed, 'profile', now, { name: 'pedro', display, bio: '', photo: '', tag, nonce }),
+        ]);
+        return { seed, author, tag, nonce, display };
+      }),
+    );
+    const nameKey = dhtKey('name:pedro');
+    const reader = nodes.find((n) => !responsible(nodes, nameKey).includes(n))!;
+    const found = await reader.net.searchName('Pédro');
+    assert.deepEqual(found.map((f) => f.author).sort(), people.map((p) => p.author).sort());
+    assert.deepEqual(found.map((f) => f.tag).sort(), people.map((p) => p.tag).sort());
+    const prof = await reader.net.profile(people[0].author);
+    assert.equal(prof!.rec.body.display, 'Pedro A');
+
+    // Tag que não vem da prova: o supernó recusa (rec.putMany), e a busca não mostra.
+    const liar = randomBytes(32);
+    const bad = signRec(liar, 'name', Date.now(), { name: 'pedro', tag: people[0].tag, nonce: people[0].nonce, active: true });
+    const r = (await responsible(nodes, nameKey)[0].net.handle('rec.putMany', { recs: [bad] })) as { results: { stored: boolean; reason?: string }[] };
+    assert.equal(r.results[0].stored, false);
+    assert.match(r.results[0].reason!, /prova da tag/);
+    assert.equal((await reader.net.searchName('pedro')).length, 2);
   });
 
   await t.test('pedido de entrada com endereço falso é recusado; excesso bate no limite', async () => {

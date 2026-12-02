@@ -29,7 +29,7 @@ test('base64url sem padding e rejeita lixo', () => {
   assert.throws(() => unb64('ab+c'));
 });
 
-test('cartão: ida e volta, com e sem certificado de username', () => {
+test('cartão: ida e volta (um "uc" antigo, do cartório da Fase 3, é aceito e ignorado)', () => {
   const a = newIdentity(onion('a'), 'Pedro Ç ✓');
   assert.deepEqual(decodeVerifiedCard(encodeCard(a.card)), a.card);
   const withUc = { ...a.card, uc: 'onyxu1:xyz' };

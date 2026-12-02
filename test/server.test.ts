@@ -6,10 +6,9 @@ import { WebSocket } from 'ws';
 import { decodeVerifiedCard, encodeCard, issueCard } from '../src/protocol/card.ts';
 import { b64, publicKey, randomBytes, signEd25519 } from '../src/protocol/crypto.ts';
 import { initTranscript, respTranscript, verifyDeviceSig } from '../src/protocol/handshake.ts';
-import { decodeVerifiedCert } from '../src/registry/certificate.ts';
 import { Backups } from '../src/backup/backup.ts';
 import { Mailbox } from '../src/mailbox/mailbox.ts';
-import { Registry } from '../src/registry/registry.ts';
+import { Cards } from '../src/cards.ts';
 import { startServer } from '../src/server.ts';
 import { newIdentity, onion, type TestIdentity } from './helpers.ts';
 
@@ -19,11 +18,11 @@ const deviceSeed = randomBytes(32);
 const registryKey = b64(publicKey(rootSeed));
 const nodeCard = issueCard(rootSeed, publicKey(deviceSeed), onion('s'), 'Supernó teste', Date.now());
 const db = new DatabaseSync(':memory:');
-const registry = new Registry(db, rootSeed, registryKey);
+const cards = new Cards(db);
 const mailbox = new Mailbox(db);
 const port = 20000 + Math.floor(Math.random() * 20000);
 const backups = new Backups(db);
-const wss = await startServer({ port, registry, mailbox, backups, myCard: () => nodeCard, myCardEncoded: () => encodeCard(nodeCard), deviceSeed });
+const wss = await startServer({ port, cards, mailbox, backups, myCard: () => nodeCard, myCardEncoded: () => encodeCard(nodeCard), deviceSeed });
 after(() => wss.close());
 
 /** Cliente que faz o handshake como o app (lado I) e expõe rpc(). */
@@ -60,31 +59,6 @@ async function connect(me: TestIdentity) {
   return { ws, rpc };
 }
 
-test('handshake + registro + busca por @username', async () => {
-  const alice = newIdentity(onion('a'), 'Alice');
-  const bob = newIdentity(onion('b'), 'Bob');
-  const a = await connect(alice);
-  const b = await connect(bob);
-
-  assert.deepEqual((await a.rpc('uname.check', { username: 'Alice' })).result, { username: 'alice', available: true });
-  const reg = await a.rpc('uname.register', { username: 'Alice' });
-  assert.ok(reg.ok, reg.error);
-  assert.equal(decodeVerifiedCert(reg.result.cert, registryKey).root, alice.card.root);
-
-  const taken = await b.rpc('uname.register', { username: 'ALICE' });
-  assert.equal(taken.ok, false);
-  assert.match(taken.error!, /já está em uso/);
-
-  const found = await b.rpc('uname.lookup', { username: '@alice' });
-  assert.ok(found.ok);
-  assert.equal(decodeVerifiedCard(found.result.card).onion, alice.card.onion);
-
-  assert.equal((await a.rpc('uname.mine')).result.cert, reg.result.cert);
-  assert.equal((await b.rpc('uname.mine')).result.cert, null);
-  a.ws.close();
-  b.ws.close();
-});
-
 test('rejeita quem não prova a identidade', async () => {
   const eve = newIdentity(onion('e'), 'Eve');
   const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
@@ -99,7 +73,7 @@ test('rejeita quem não prova a identidade', async () => {
 test('RPC antes do handshake fecha a conexão', async () => {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
   await new Promise((r) => ws.once('open', r));
-  ws.send(JSON.stringify({ t: 'rpc', rid: '1', op: 'uname.check', args: { username: 'x' } }));
+  ws.send(JSON.stringify({ t: 'rpc', rid: '1', op: 'keys.count', args: {} }));
   const code = await new Promise<number>((r) => ws.once('close', (c) => r(c)));
   assert.equal(code, 4003);
 });

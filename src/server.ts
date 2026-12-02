@@ -6,9 +6,10 @@ import { initTranscript, NONCE_BYTES, respTranscript, verifyDeviceSig } from './
 import { log } from './log.ts';
 import { BackupError, type Backups } from './backup/backup.ts';
 import { MailboxError, type Mailbox } from './mailbox/mailbox.ts';
-import { RegistryError, type Registry } from './registry/registry.ts';
+import type { Cards } from './cards.ts';
 import { NetError, type NetworkLike } from './net/api.ts';
 import { RecError } from './net/records.ts';
+import { TagError } from './net/tag.ts';
 
 /**
  * Servidor WebSocket atrás do .onion (escuta só em 127.0.0.1).
@@ -16,7 +17,6 @@ import { RecError } from './net/records.ts';
  * 1) Handshake de identidade igual ao dos celulares (o supernó é sempre o lado R).
  * 2) Depois de autenticado, RPC:
  *      {"t":"rpc","rid":"<id>","op":"<operação>","args":{...}}
- *      cartório: uname.check | uname.register | uname.lookup | uname.mine | log.sth | log.consistency
  *      mailbox:  mbox.put {to,id,env} | mbox.fetch {limit} | mbox.ack {ids} | keys.put {bundles,fallback} | keys.get {root} | keys.count
  *      contatos: card.get {root} (último cartão conhecido) | backup.put {blob,ts} | backup.get (só o próprio)
  *      {"t":"rpc-r","rid":"<id>","ok":true,"result":{...}}  |  {"t":"rpc-r","rid":"<id>","ok":false,"error":"..."}
@@ -43,7 +43,7 @@ export class ConnStats {
 
 export type ServerDeps = {
   port: number;
-  registry: Registry;
+  cards: Cards;
   mailbox: Mailbox;
   backups: Backups;
   myCard: () => IdentityCard;
@@ -139,7 +139,7 @@ class Connection {
         }
         this.peer = card;
         this.deps.stats?.apps.set(this, card.root);
-        this.deps.registry.rememberCard(card);
+        this.deps.cards.remember(card);
         log.info(`conectado: ${card.root.slice(0, 8)}…`);
         return;
       }
@@ -170,7 +170,7 @@ class Connection {
       .then(
         (result) => reply({ ok: true, result }),
         (e) => {
-          const known = e instanceof NetError || e instanceof RecError;
+          const known = e instanceof NetError || e instanceof RecError || e instanceof TagError;
           if (!known) log.error(`rpc anônima ${op}: ${(e as Error).stack}`);
           reply({ ok: false, error: known ? (e as Error).message : 'erro interno' });
         },
@@ -188,27 +188,9 @@ class Connection {
     this.rpcTimes.push(now);
 
     const args = (j.args ?? {}) as Record<string, unknown>;
-    const reg = this.deps.registry;
     const peer = this.peer!;
     try {
       switch (j.op) {
-        case 'uname.check':
-          return reply({ ok: true, result: reg.check(String(args.username ?? '')) });
-        case 'uname.register': {
-          const result = reg.register(String(args.username ?? ''), peer.root);
-          log.info(`registrado @${reg.byRoot(peer.root)?.u} (${peer.root.slice(0, 8)}…)`);
-          return reply({ ok: true, result });
-        }
-        case 'uname.lookup': {
-          const result = reg.lookup(String(args.username ?? ''));
-          return reply({ ok: true, result: result ?? { found: false } });
-        }
-        case 'uname.mine': {
-          const cert = reg.certByRoot(peer.root);
-          return reply({ ok: true, result: { cert } });
-        }
-        case 'log.sth':
-          return reply({ ok: true, result: reg.treeHead() });
         case 'mbox.put':
           return reply({ ok: true, result: this.deps.mailbox.put(peer.root, String(args.to ?? ''), String(args.id ?? ''), String(args.env ?? '')) });
         case 'mbox.fetch':
@@ -229,18 +211,16 @@ class Connection {
         case 'keys.count':
           return reply({ ok: true, result: { count: this.deps.mailbox.keyCount(peer.root), pending: this.deps.mailbox.pendingCount(peer.root) } });
         case 'card.get':
-          return reply({ ok: true, result: { card: reg.cardByRoot(String(args.root ?? '')) } });
+          return reply({ ok: true, result: { card: this.deps.cards.byRoot(String(args.root ?? '')) } });
         case 'backup.put':
           return reply({ ok: true, result: this.deps.backups.put(peer.root, String(args.blob ?? ''), Number(args.ts)) });
         case 'backup.get':
           return reply({ ok: true, result: this.deps.backups.get(peer.root) });
-        case 'log.consistency':
-          return reply({ ok: true, result: reg.consistency(Number(args.first), Number(args.second ?? reg.size)) });
         default:
           return reply({ ok: false, error: 'operação desconhecida' });
       }
     } catch (e) {
-      const known = e instanceof RegistryError || e instanceof MailboxError || e instanceof BackupError;
+      const known = e instanceof MailboxError || e instanceof BackupError;
       const msg = known ? (e as Error).message : 'erro interno';
       if (!known) log.error(`rpc ${String(j.op)}: ${(e as Error).stack}`);
       return reply({ ok: false, error: msg });

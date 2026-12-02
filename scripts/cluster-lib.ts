@@ -5,7 +5,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 import { nodeId } from '../src/net/nodeRecord.ts';
-import { dhtKey, logLabel } from '../src/net/records.ts';
 import { cmpDist } from '../src/net/xor.ts';
 import { b64, publicKey, unb64 } from '../src/protocol/crypto.ts';
 
@@ -289,11 +288,11 @@ export function dbOverview(filter = '') {
   const per = new Map<string, Map<string, Holding>>();
   const counts: Record<string, number> = {};
   for (const n of nodes) {
-    let rows: { type: string; author: string; ver: number; deleted: number; handoff: number }[] = [];
+    let rows: { type: string; author: string; ver: number; deleted: number; handoff: number; dkey: string }[] = [];
     try {
       rows = withDb(n, (db) =>
         db
-          .prepare('SELECT type, author, ver, deleted, unresp_since IS NOT NULL AS handoff FROM dht_records WHERE author LIKE ?')
+          .prepare('SELECT type, author, ver, deleted, dkey, unresp_since IS NOT NULL AS handoff FROM dht_records WHERE author LIKE ?')
           .all(`${filter}%`) as typeof rows,
       );
     } catch {
@@ -301,23 +300,24 @@ export function dbOverview(filter = '') {
     }
     counts[n] = rows.length;
     for (const r of rows) {
-      // Log (head + entradas) e backup ficam em chaves diferentes do DHT → responsáveis diferentes.
-      const group = `${r.author}|${r.type === 'backup' ? 'backup' : 'log'}`;
+      // Cada chave do DHT tem seus responsáveis: log (head + entradas), backup, perfil, nome, cartão, imagem.
+      const kind = r.type === 'head' || r.type === 'entry' ? 'log' : r.type;
+      const group = `${r.author}|${kind}|${r.dkey}`;
       const a = per.get(group) ?? new Map<string, Holding>();
       const s = a.get(n) ?? { entry: 0, deleted: 0, head: null, backup: false, handoff: false };
       if (r.type === 'entry') {
         s.entry++;
         s.deleted += r.deleted;
       } else if (r.type === 'head') s.head = r.ver;
-      else if (r.type === 'backup') s.backup = true;
+      else s.backup = true; // "tem o registro" (backup, perfil, nome, cartão, imagem)
       if (r.handoff) s.handoff = true;
       a.set(n, s);
       per.set(group, a);
     }
   }
   const authors = [...per.entries()].map(([group, m]) => {
-    const [author, kind] = group.split('|');
-    const key = dhtKey(kind === 'backup' ? `backup:${author}` : logLabel(author));
+    const [author, kind, dkey] = group.split('|');
+    const key = Buffer.from(dkey, 'hex');
     const expected = candidates
       .slice()
       .sort((x, y) => cmpDist(key, ids.get(x)!, ids.get(y)!))

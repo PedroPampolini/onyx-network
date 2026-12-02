@@ -5,7 +5,7 @@ import { ascii, b64, publicKey, signEd25519, unb64, verifyEd25519 } from './cryp
  *
  * Transporte: "onyx1:" + base64url(JSON {v, root, device, onion, name, ts, sig[, uc]}).
  * Bytes assinados pela RAIZ: "onyx-card-v1|root|device|onion|b64(nameUtf8)|ts".
- * `uc` (opcional) = certificado de @username, autoverificável (ver registry/certificate.ts).
+ * `uc` (opcional) = certificado do antigo cartório (Fase 3, removido no ADR 0021): aceito e ignorado.
  */
 export type IdentityCard = {
   root: string;
