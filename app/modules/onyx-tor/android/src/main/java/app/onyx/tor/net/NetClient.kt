@@ -242,6 +242,109 @@ class NetClient(
     return null
   }
 
+  // ------------------------------------------------------------ 5c: log do autor (posts)
+
+  /** Uma entrada lida e conferida. `deleted` = o autor apagou (só sobra a marca: número, hash e elo). */
+  data class LogEntry(
+    val seq: Long,
+    val hash: String,
+    val prev: String,
+    val kind: String,
+    val text: String?,
+    val target: String?,
+    val ts: Long,
+    val deleted: Boolean,
+    val rec: JSONObject?,
+  )
+
+  data class LogRead(val headSeq: Long, val headHash: String, val entries: List<LogEntry>, val stale: List<String>, val from: List<String>)
+
+  class LogError(msg: String) : Exception(msg)
+
+  /**
+   * Cabeça (head) mais nova e válida do autor entre os K responsáveis. null = nenhum responsável tem cabeça
+   * (o autor nunca postou). Lança [LogError] se NENHUM respondeu — "não sei" é diferente de "não tem".
+   */
+  fun head(author: String): Latest? {
+    val targets = lookup(NetRecords.dhtKey(NetRecords.label("head", author)))
+    var answered = 0
+    val got = targets.map { n ->
+      n to pool.submit(Callable { call(n.addr, "rec.get", JSONObject().put("type", "head").put("author", author)) })
+    }.mapNotNull { (n, f) ->
+      try {
+        val res = f.get(timeoutMs + 5_000, TimeUnit.MILLISECONDS)
+        answered++
+        val rec = res.optJSONObject("rec") ?: return@mapNotNull null
+        if (NetRecords.verify(rec) && rec.getString("type") == "head" && rec.getString("author") == author) n to rec else null
+      } catch (_: Exception) {
+        null
+      }
+    }
+    if (answered == 0) throw LogError("nenhum supernó responsável respondeu")
+    if (got.isEmpty()) return null
+    val best = got.maxByOrNull { NetRecords.version(it.second) }!!.second
+    val v = NetRecords.version(best)
+    return Latest(best, got.filter { NetRecords.version(it.second) == v }.map { it.first.name }, got.filter { NetRecords.version(it.second) < v }.map { it.first.name })
+  }
+
+  /**
+   * Lê o log do autor a partir de `fromSeq` (inclusive) até a cabeça mais nova, conferindo a corrente de trás para
+   * frente: hash(#N) = hash da cabeça; prev(#N) = hash(#N-1); … Se `knownHash` vier (o hash de #fromSeq-1 que o app
+   * já tinha), a primeira entrada nova precisa apontar para ele — assim ninguém troca o passado sem ser percebido.
+   * No máximo `max` entradas (as mais recentes): na primeira leitura de um autor, o app não baixa o log inteiro.
+   */
+  fun readLog(author: String, fromSeq: Long, knownHash: String, max: Int = 50): LogRead {
+    val h = head(author) ?: return LogRead(0, "", emptyList(), emptyList(), emptyList())
+    val headSeq = h.rec.getJSONObject("body").getLong("seq")
+    val headHash = h.rec.getJSONObject("body").getString("hash")
+    if (headSeq < fromSeq) return LogRead(headSeq, headHash, emptyList(), h.stale, h.from)
+    val start = maxOf(fromSeq, headSeq - max + 1, 1)
+    val targets = lookup(NetRecords.dhtKey(NetRecords.label("entry", author)))
+    // Quem tem a cabeça mais nova primeiro (os atrasados podem não ter as entradas novas).
+    val ordered = targets.sortedBy { if (it.name in h.from) 0 else 1 }
+    val got = HashMap<Long, LogEntry>()
+    for (n in ordered) {
+      if ((start..headSeq).all { it in got }) break
+      var from = start
+      while (from <= headSeq) {
+        val res = try {
+          call(n.addr, "log.get", JSONObject().put("author", author).put("from", from).put("limit", 200))
+        } catch (_: Exception) {
+          null
+        } ?: break
+        val list = res.optJSONArray("entries") ?: JSONArray()
+        if (list.length() == 0) break
+        for (i in 0 until list.length()) {
+          val x = list.optJSONObject(i) ?: continue
+          val e = if (x.optBoolean("deleted")) {
+            LogEntry(x.optLong("seq"), x.optString("hash"), x.optString("prev"), "deleted", null, null, 0, true, null)
+          } else {
+            if (!NetRecords.verify(x) || x.optString("type") != "entry" || x.optString("author") != author) continue
+            val b = x.getJSONObject("body")
+            LogEntry(b.getLong("seq"), NetRecords.hash(x), b.optString("prev"), b.optString("kind"), b.optString("text").takeIf { b.has("text") },
+              b.optString("target").takeIf { b.has("target") }, x.getLong("ts"), false, x)
+          }
+          if (e.seq in start..headSeq && e.seq !in got) got[e.seq] = e
+        }
+        from += 200
+      }
+    }
+    // Corrente: da cabeça para trás.
+    var expect = headHash
+    val out = ArrayList<LogEntry>()
+    for (s in headSeq downTo start) {
+      val e = got[s] ?: throw LogError("falta a entrada #$s em todos os responsáveis")
+      if (e.hash != expect) throw LogError("corrente quebrada na entrada #$s")
+      out += e
+      expect = e.prev
+    }
+    if (start == 1L && expect != "") throw LogError("a entrada #1 deveria não ter anterior")
+    if (start == fromSeq && fromSeq > 1 && knownHash.isNotEmpty() && expect != knownHash) {
+      throw LogError("o log do autor mudou o passado (a entrada #$fromSeq não continua do que este aparelho já tinha)")
+    }
+    return LogRead(headSeq, headHash, out.reversed(), h.stale, h.from)
+  }
+
   fun wipe() {
     known.clear()
     kv.keys(NODE).forEach(kv::remove)

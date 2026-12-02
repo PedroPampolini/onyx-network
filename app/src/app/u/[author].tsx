@@ -5,6 +5,8 @@ import { View } from 'react-native';
 import { fingerprint } from '../../../modules/onyx-tor';
 import { Avatar, Button, Card, IconButton, Screen, Text, space } from '../../design-system';
 import { contactsStore, useContacts } from '../../features/contacts/useContacts';
+import { feedStore, usePosts } from '../../features/feed/feed';
+import { PostCard } from '../../features/feed/PostCard';
 import { followsStore, useIsFollowing } from '../../features/follows/follows';
 import { useIdentity } from '../../features/identity/identityStore';
 import { fetchCard, fetchProfile, usePhoto, type OtherProfile } from '../../features/profile/profileStore';
@@ -24,6 +26,11 @@ export default function PublicProfileScreen() {
   const existing = contacts.find((c) => c.root === author);
   const isMe = author === identity.root;
   const following = useIsFollowing(author);
+  const posts = usePosts(() => feedStore.byAuthor(author, 50), [author]);
+  // Quem não é seguido (nem sou eu): busca os posts recentes direto da rede ao abrir o perfil.
+  useEffect(() => {
+    if (!following && author !== identity.root) feedStore.loadAuthor(author).catch(() => {});
+  }, [author, following, identity.root]);
 
   const load = useCallback(
     (force = false) => {
@@ -146,6 +153,21 @@ export default function PublicProfileScreen() {
             {p.nodes?.length ? `de ${p.nodes.join(', ')}` : 'do cache deste aparelho'} · atualizado em{' '}
             {new Date(p.ts).toLocaleDateString('pt-BR')}
           </Text>
+
+          <Text variant="label" tone="secondary">
+            Posts
+          </Text>
+          {posts === null ? (
+            <Text variant="caption" tone="muted">
+              Carregando…
+            </Text>
+          ) : posts.length === 0 ? (
+            <Text variant="caption" tone="muted">
+              Nenhum post (ou ainda buscando na rede).
+            </Text>
+          ) : (
+            posts.map((x) => <PostCard key={`${x.author}:${x.seq}`} post={x} />)
+          )}
         </>
       )}
     </Screen>

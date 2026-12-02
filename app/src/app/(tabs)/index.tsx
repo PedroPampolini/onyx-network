@@ -1,53 +1,45 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
-import {
-  Avatar,
-  Card,
-  GridPlaceholder,
-  IconButton,
-  Pill,
-  Screen,
-  ScreenHeader,
-  SegmentedTabs,
-  Text,
-  space,
-  useTheme,
-} from '../../design-system';
+import { Button, Card, IconButton, Pill, Screen, ScreenHeader, SegmentedTabs, Text, space } from '../../design-system';
+import { feedStore, usePosts } from '../../features/feed/feed';
+import { PostCard } from '../../features/feed/PostCard';
+import { useFollows } from '../../features/follows/follows';
+import { useIdentity } from '../../features/identity/identityStore';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
 
 /**
- * Feed — PRÉVIA DE DESIGN. Os posts abaixo são dados de exemplo;
- * publicações reais entram na Fase 5.
+ * Feed (Fase 5c): posts de quem você segue + os seus, só em ordem cronológica — sem algoritmo.
+ * Puxar para baixo lê o que há de novo de cada pessoa seguida (só o que veio depois do último já lido).
  */
-const SAMPLE_POSTS = [
-  {
-    id: '1',
-    name: 'Lia Martins',
-    handle: '@lia',
-    when: '12 min',
-    text: 'Primeiro post saindo direto do meu celular, sem servidor no meio. Estranho e bonito ao mesmo tempo.',
-    image: true,
-    signed: true,
-  },
-  {
-    id: '2',
-    name: 'Marcos',
-    handle: '@marcos',
-    when: '1 h · via cache',
-    text: 'Deixei meu nó rodando no PC de casa. Agora guardo mensagens dos meus amigos enquanto eles dormem.',
-    inverted: true,
-  },
-];
-
 export default function FeedScreen() {
-  const [tab, setTab] = useState<'following' | 'discover'>('following');
+  const [tab, setTab] = useState<'following' | 'mine'>('following');
   const node = useOnyxNode();
+  const identity = useIdentity();
+  const follows = useFollows();
   const nodeActive = node.state.status === 'ready';
+  const [refreshing, setRefreshing] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const posts = usePosts(() => (tab === 'mine' ? feedStore.byAuthor(identity.root ?? '') : feedStore.feed()), [tab, identity.root]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    setNote(null);
+    try {
+      const r = await feedStore.refresh();
+      setNote(r.failed.length ? `Não deu para atualizar: ${r.failed.join(', ')}` : r.added ? `${r.added} post(s) novo(s)` : 'Nada novo');
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   return (
     <Screen
       withTabBar
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       header={
         <>
           <ScreenHeader
@@ -55,7 +47,7 @@ export default function FeedScreen() {
             right={
               <>
                 <Pill label={nodeActive ? 'Nó ativo' : 'Nó offline'} dot dotActive={nodeActive} />
-                <IconButton icon="search" accessibilityLabel="Buscar" />
+                <IconButton icon="search" accessibilityLabel="Buscar" onPress={() => router.push('/search')} />
               </>
             }
           />
@@ -65,43 +57,36 @@ export default function FeedScreen() {
               onChange={setTab}
               tabs={[
                 { key: 'following', label: 'Seguindo' },
-                { key: 'discover', label: 'Descobrir' },
+                { key: 'mine', label: 'Meus posts' },
               ]}
             />
           </View>
         </>
       }>
-      <Text variant="micro" tone="muted" style={{ paddingHorizontal: space[2] }}>
-        PRÉVIA DE DESIGN · posts de exemplo
-      </Text>
-      {SAMPLE_POSTS.map((p) => (
-        <PostCard key={p.id} {...p} />
-      ))}
-    </Screen>
-  );
-}
-
-function PostCard(p: (typeof SAMPLE_POSTS)[number]) {
-  const { color } = useTheme();
-  return (
-    <Card>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
-        <Avatar name={p.name} inverted={p.inverted} />
-        <View style={{ flex: 1 }}>
-          <Text variant="bodyStrong">{p.name}</Text>
-          <Text variant="caption" tone="muted">
-            {p.handle} · {p.when}
+      {note ? (
+        <Text variant="caption" tone="muted" style={{ paddingHorizontal: space[2] }}>
+          {note}
+        </Text>
+      ) : null}
+      {posts === null ? (
+        <Text variant="caption" tone="muted">
+          Carregando…
+        </Text>
+      ) : posts.length === 0 ? (
+        <Card>
+          <Text variant="bodyStrong">{tab === 'mine' ? 'Você ainda não postou' : 'Nada por aqui ainda'}</Text>
+          <Text variant="caption" tone="secondary">
+            {tab === 'mine'
+              ? 'Seus posts são públicos, assinados por você e guardados nos supernós responsáveis.'
+              : follows.length
+                ? 'Puxe para baixo para buscar posts novos de quem você segue.'
+                : 'Siga pessoas (pela busca) para ver os posts delas aqui, em ordem cronológica.'}
           </Text>
-        </View>
-        {p.signed ? <Pill size="sm" icon="shield" label="assinado" /> : null}
-      </View>
-      <Text style={{ color: color.text }}>{p.text}</Text>
-      {p.image ? <GridPlaceholder /> : null}
-      <View style={{ flexDirection: 'row', gap: space[2] }}>
-        <IconButton icon="heart" accessibilityLabel="Curtir" size={36} variant="plain" />
-        <IconButton icon="chat" accessibilityLabel="Comentar" size={36} variant="plain" />
-        <IconButton icon="repost" accessibilityLabel="Repostar" size={36} variant="plain" />
-      </View>
-    </Card>
+          <Button label={tab === 'mine' ? 'Escrever um post' : 'Buscar pessoas'} variant="secondary" onPress={() => router.push(tab === 'mine' ? '/compose' : '/search')} />
+        </Card>
+      ) : (
+        posts.map((p) => <PostCard key={`${p.author}:${p.seq}`} post={p} />)
+      )}
+    </Screen>
   );
 }

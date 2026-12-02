@@ -54,6 +54,7 @@ class NetClientTest {
           val k = when (r.getString("type")) {
             "name" -> "name|" + r.getString("author") + "|" + r.getJSONObject("body").getString("name")
             "blob" -> "blob|" + NetRecords.blobHash(r.getJSONObject("body").getString("data"))
+            "entry" -> "entry|" + r.getString("author") + "|" + r.getJSONObject("body").getLong("seq").toString().padStart(10, '0')
             else -> r.getString("type") + "|" + r.getString("author")
           }
           val cur = n.store[k]
@@ -63,6 +64,12 @@ class NetClientTest {
         JSONObject().put("results", res)
       }
       "rec.get" -> JSONObject().put("rec", n.store[args.getString("type") + "|" + args.getString("author")] ?: JSONObject.NULL)
+      "log.get" -> {
+        val a = args.getString("author")
+        val from = args.getLong("from")
+        JSONObject().put("entries", JSONArray(n.store.filterKeys { it.startsWith("entry|$a|") }.toSortedMap().values
+          .filter { it.getJSONObject("body").getLong("seq") >= from }.take(args.getInt("limit"))))
+      }
       "name.search" -> JSONObject().put("entries", JSONArray(n.store.values.filter {
         it.getString("type") == "name" && it.getJSONObject("body").getString("name") == args.getString("name") && it.getJSONObject("body").getBoolean("active")
       }))
@@ -142,6 +149,58 @@ class NetClientTest {
     assertEquals(tag, hits[0].tag)
     assertEquals("Pedro", c.profile(author)!!.rec.getJSONObject("body").getString("display"))
     assertEquals(photo, c.blob(NetRecords.blobHash(photo))!!.getString("data"))
+  }
+
+  // ------------------------------------------------------------ 5c: log encadeado
+
+  private fun log(n: Int): List<JSONObject> {
+    var prev = ""
+    return (1..n).map { s ->
+      NetRecords.sign(me, "entry", 1000L + s, JSONObject().put("seq", s).put("prev", prev).put("kind", "post").put("text", "post $s"))
+        .also { prev = NetRecords.hash(it) }
+    }
+  }
+  private fun headOf(e: JSONObject) =
+    NetRecords.sign(me, "head", 9999, JSONObject().put("seq", e.getJSONObject("body").getLong("seq")).put("hash", NetRecords.hash(e)))
+
+  @Test fun read_log_checks_the_chain_and_reads_incrementally() {
+    val c = client()
+    assertNull(c.head(author))
+    val es = log(5)
+    c.publish(es + headOf(es.last()))
+    val all = c.readLog(author, 1, "")
+    assertEquals(5L, all.headSeq)
+    assertEquals((1L..5L).toList(), all.entries.map { it.seq })
+    assertEquals("post 3", all.entries[2].text)
+    // Leitura incremental: só o que veio depois do #3, continuando do hash que o app já tinha.
+    val more = c.readLog(author, 4, NetRecords.hash(es[2]))
+    assertEquals(listOf(4L, 5L), more.entries.map { it.seq })
+    // Se o "passado" que o app tinha não bate, recusa (alguém reescreveu o log).
+    try {
+      c.readLog(author, 4, NetRecords.hash(es[1])); throw AssertionError("deveria recusar")
+    } catch (e: NetClient.LogError) {
+      assertTrue(e.message!!.contains("mudou o passado"))
+    }
+    // Primeira leitura limitada: só as mais recentes.
+    assertEquals(listOf(4L, 5L), c.readLog(author, 1, "", max = 2).entries.map { it.seq })
+  }
+
+  @Test fun read_log_survives_a_lying_node_and_fails_when_nobody_answers() {
+    val c = client()
+    val es = log(3)
+    c.publish(es + headOf(es.last()))
+    // Um responsável troca a entrada #2 por uma forjada (assinatura não bate): os outros cobrem.
+    val liar = responsible("entry").first()
+    val forged = JSONObject(es[1].toString()).also { it.getJSONObject("body").put("text", "forjado") }
+    liar.store["entry|$author|" + "2".padStart(10, '0')] = forged
+    assertEquals(listOf("post 1", "post 2", "post 3"), c.readLog(author, 1, "").entries.map { it.text })
+    // Rede inteira fora do ar: "não sei" (erro), não "não tem posts".
+    // (Com só os 3 responsáveis fora, a busca chega aos próximos mais perto — o comportamento normal do Kademlia.)
+    nodes.forEach { it.online = false }
+    try {
+      c.head(author); throw AssertionError("deveria falhar")
+    } catch (_: NetClient.LogError) {
+    }
   }
 
   @Test fun discovered_nodes_are_remembered_between_instances() {

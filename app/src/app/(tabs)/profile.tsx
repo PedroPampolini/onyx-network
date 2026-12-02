@@ -23,6 +23,7 @@ import {
 import { contactsStore } from '../../features/contacts/useContacts';
 import { identityStore, useIdentity } from '../../features/identity/identityStore';
 import { nodeStore } from '../../features/node/nodeStore';
+import { feedStore } from '../../features/feed/feed';
 import { followsStore, useFollows } from '../../features/follows/follows';
 import { useMyProfile, usePhoto } from '../../features/profile/profileStore';
 
@@ -54,6 +55,7 @@ export default function ProfileScreen() {
           onPress: async () => {
             await contactsStore.clear(); // apaga contatos E histórico
             await followsStore.clear();
+            await feedStore.clear();
             nodeStore.resetHistory();
             await identityStore.wipe();
           },

@@ -101,7 +101,23 @@ Precisa do APK com a 5a.
 - [ ] **Restaurar a frase em B:** a lista Seguindo volta (diagnóstico: `backup: voltou a seguir 1 perfil(is)`).
 - [ ] A não fica sabendo que B o segue: nada muda em A.
 
-## 6. Só no PC (quando quiser)
+## 6. Posts e feed (5c)
+- [ ] Em A, aba **Publicar** → escreva um post → Publicar. Esperado:
+  - volta para o Início;
+  - o post aparece em "Seguindo" e em "Meus posts", com o selo "assinado";
+  - no Diagnóstico: `post #1 publicado em …`.
+- [ ] Em B (que segue A), Início → **puxe para baixo**. O post de A aparece, com "1 post(s) novo(s)".
+- [ ] A publica mais 2. Em B, puxe de novo: chegam só os 2 novos, e o feed fica em ordem de data.
+- [ ] **Apagar:** em A, toque em "Apagar" num post → confirme. Some do perfil de A. Em B, puxe para baixo: some do
+  feed também.
+- [ ] **Perfil de quem não segue:** em B, deixe de seguir A e abra o perfil de A pela busca. Os posts aparecem na
+  lista do perfil, mas não no feed.
+- [ ] **Sem rede:** pare o supernó e publique em A. O post aparece com "aguardando rede". Suba o supernó e reabra o
+  app: o post vira "assinado" (republicação).
+- [ ] **Restaurar a frase em A:** "Meus posts" volta (diagnóstico: `posts: N post(s) meus recuperados da rede`). Um
+  post novo continua a numeração (#4, #5…) em vez de recomeçar do #1.
+
+## 7. Só no PC (quando quiser)
 - [ ] Rede de supernós pelo Tor com 6 + 1: [fase-5.md → 7. Roteiros de teste → 5.0](fase-5.md#50--rede-de-supernós-pc-tor-real).
 - [ ] Painel: Banco geral, banco por supernó, apagar supernó, resetar cluster, publicar post, apagar post, "ler log".
 - [ ] Observador (5.0c): com o cluster no ar, `npm run observador -- --cluster` → http://localhost:7100.

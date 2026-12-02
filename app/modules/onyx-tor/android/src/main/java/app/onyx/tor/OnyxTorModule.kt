@@ -83,6 +83,14 @@ class OnyxTorModule : Module() {
     AsyncFunction("getCard") { author: String -> requireNode().getCard(author) }
     AsyncFunction("getBlob") { hash: String -> requireNode().getBlob(hash) }
 
+    // 5c — posts (log encadeado do autor) e feed
+    AsyncFunction("postPublish") { text: String -> requireNode().publishPost(text) }
+    AsyncFunction("postDelete") { target: String -> requireNode().deletePost(target) }
+    AsyncFunction("logRepublish") { entries: List<String> -> requireNode().republishLog(entries) }
+    AsyncFunction("logRead") { author: String, fromSeq: Double, knownHash: String, max: Int ->
+      requireNode().readLog(author, fromSeq.toLong(), knownHash, max)
+    }
+
     /** Backup cifrado com chave derivada da frase (ADR 0019): só quem tem a frase abre. */
     AsyncFunction("sealBackup") { plain: String ->
       requireNode().identity.sealBackup(plain)

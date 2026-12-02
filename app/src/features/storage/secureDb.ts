@@ -63,6 +63,23 @@ const MIGRATIONS: string[] = [
      last_seq INTEGER NOT NULL DEFAULT 0,
      last_hash TEXT NOT NULL DEFAULT ''
    );`,
+  // v6 — posts (Fase 5c): os meus (com o registro assinado, para republicar) e os de quem eu sigo (cache do feed).
+  // kind 'delete' = entrada de apagamento (não aparece); deleted=1 = post apagado pelo autor (sobra a marca).
+  `CREATE TABLE posts (
+     author TEXT NOT NULL,
+     seq INTEGER NOT NULL,
+     hash TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     text TEXT,
+     target TEXT,
+     ts INTEGER NOT NULL,
+     deleted INTEGER NOT NULL DEFAULT 0,
+     rec TEXT,
+     published INTEGER NOT NULL DEFAULT 1,
+     PRIMARY KEY (author, seq)
+   );
+   CREATE INDEX posts_by_ts ON posts (ts);
+   CREATE INDEX posts_by_hash ON posts (author, hash);`,
 ];
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;

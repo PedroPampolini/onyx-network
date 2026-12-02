@@ -307,6 +307,96 @@ internal class OnyxNode(
     return mapOf("nodes" to p.nodes, "failed" to p.failed, "name" to name, "tag" to t["tag"]!!, "photo" to photoHash)
   }
 
+  // ------------------------------------------------------------ 5c: meu log (posts) e leitura de logs alheios
+
+  private fun logKey() = "net_log_v1:" + myRoot()
+
+  /**
+   * Onde o meu log parou (seq, hash da última entrada). Aparelho novo/restaurado: continua da cabeça que está na
+   * rede — nunca recomeça do #1 por engano (isso criaria um "garfo": duas entradas diferentes com o mesmo número).
+   * Se nenhum responsável responder, falha em vez de chutar.
+   */
+  private fun myLogState(): Pair<Long, String> {
+    vault.get(logKey())?.split('|')?.takeIf { it.size == 2 }?.let { return it[0].toLong() to it[1] }
+    val h = try {
+      requireNet().head(myRoot())
+    } catch (e: app.onyx.tor.net.NetClient.LogError) {
+      throw IllegalStateException("não deu para ler o seu log na rede (${e.message}); tente de novo em instantes")
+    }
+    val st = h?.rec?.getJSONObject("body")?.let { it.getLong("seq") to it.getString("hash") } ?: (0L to "")
+    vault.put(logKey(), "${st.first}|${st.second}")
+    return st
+  }
+
+  /** Assina a próxima entrada + cabeça nova e publica. O estado avança ANTES de publicar (o app guarda a entrada e republica se falhar). */
+  @Synchronized
+  private fun appendEntry(body: org.json.JSONObject): Map<String, Any> {
+    val (seq, hash) = myLogState()
+    val now = System.currentTimeMillis()
+    val entry = identity.signRecord("entry", now, body.put("seq", seq + 1).put("prev", hash))
+    val entryHash = app.onyx.tor.net.NetRecords.hash(entry)
+    val head = identity.signRecord("head", now, org.json.JSONObject().put("seq", seq + 1).put("hash", entryHash))
+    vault.put(logKey(), "${seq + 1}|$entryHash")
+    val p = try {
+      requireNet().publish(listOf(entry, head))
+    } catch (e: Exception) {
+      app.onyx.tor.net.NetClient.Published(emptyList(), 0, listOf(e.message ?: "falha"))
+    }
+    return mapOf("entry" to entry.toString(), "seq" to seq + 1, "hash" to entryHash, "ts" to now, "nodes" to p.nodes, "failed" to p.failed)
+  }
+
+  fun publishPost(textInput: String): Map<String, Any> {
+    val text = textInput.trim()
+    require(text.isNotEmpty()) { "post vazio" }
+    require(text.length <= 2000) { "post grande demais (máximo 2000 caracteres)" }
+    return appendEntry(org.json.JSONObject().put("kind", "post").put("text", text))
+  }
+
+  /** Apagar = entrada "delete" assinada apontando para o hash do post. */
+  fun deletePost(targetHash: String): Map<String, Any> {
+    require(Regex("^[A-Za-z0-9_-]{43}$").matches(targetHash)) { "post inválido" }
+    return appendEntry(org.json.JSONObject().put("kind", "delete").put("target", targetHash))
+  }
+
+  /**
+   * Republica as minhas entradas (guardadas pelo app) + uma cabeça nova assinada agora. Mantém as réplicas e cobre
+   * publicações que falharam. Só aceita entradas desta raiz.
+   */
+  fun republishLog(entries: List<String>): Map<String, Any> {
+    val (seq, hash) = myLogState()
+    if (seq == 0L) return mapOf("nodes" to emptyList<String>(), "failed" to emptyList<String>(), "stored" to 0)
+    val me = myRoot()
+    val recs = entries.mapNotNull { runCatching { org.json.JSONObject(it) }.getOrNull() }
+      .filter { app.onyx.tor.net.NetRecords.verify(it) && it.optString("author") == me && it.optString("type") == "entry" }
+      .toMutableList()
+    recs += identity.signRecord("head", System.currentTimeMillis(), org.json.JSONObject().put("seq", seq).put("hash", hash))
+    val p = requireNet().publish(recs)
+    return mapOf("nodes" to p.nodes, "failed" to p.failed, "stored" to p.stored)
+  }
+
+  /** Lê o log de um autor a partir de `fromSeq`, com a corrente conferida (ver NetClient.readLog). */
+  fun readLog(author: String, fromSeq: Long, knownHash: String, max: Int): Map<String, Any> {
+    val r = try {
+      requireNet().readLog(author, fromSeq, knownHash, max)
+    } catch (e: app.onyx.tor.net.NetClient.LogError) {
+      throw IllegalStateException(e.message ?: "log inválido")
+    }
+    return mapOf(
+      "headSeq" to r.headSeq,
+      "headHash" to r.headHash,
+      "stale" to r.stale,
+      "from" to r.from,
+      "entries" to r.entries.map {
+        mapOf(
+          "seq" to it.seq, "hash" to it.hash, "prev" to it.prev, "kind" to it.kind, "text" to it.text, "target" to it.target,
+          "ts" to it.ts, "deleted" to it.deleted,
+          // Registro assinado (para o app guardar e poder republicar as PRÓPRIAS entradas depois de restaurar).
+          "rec" to it.rec?.toString(),
+        )
+      },
+    )
+  }
+
   fun getProfile(author: String): Map<String, Any?>? {
     val l = requireNet().profile(author) ?: return null
     return l.rec.getJSONObject("body").toMap() + mapOf("author" to author, "ts" to l.rec.getLong("ts"), "nodes" to l.from)

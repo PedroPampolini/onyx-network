@@ -85,6 +85,22 @@ export type E2eeState = 'negotiating' | 'ready' | 'error' | 'identity-changed';
 export type E2eeEvent = { root: string; state: E2eeState; detail?: string | null };
 export type LogEvent = { line: string; at: number };
 
+/** Entrada do log de um autor (Fase 5c). `deleted` = apagada pelo autor (sobra só a marca). */
+export type LogEntry = {
+  seq: number;
+  hash: string;
+  prev: string;
+  kind: 'post' | 'delete' | 'deleted';
+  text: string | null;
+  target: string | null;
+  ts: number;
+  deleted: boolean;
+  /** Registro assinado (JSON) — null para apagadas. */
+  rec: string | null;
+};
+export type LogRead = { headSeq: number; headHash: string; entries: LogEntry[]; stale: string[]; from: string[] };
+export type PostResult = { entry: string; seq: number; hash: string; ts: number; nodes: string[]; failed: string[] };
+
 /** Perfil público (registro "profile" da rede, ADR 0021). */
 export type PublicProfile = { name: string; display: string; bio: string; photo: string; tag: string; nonce: string; ts: number };
 
@@ -168,6 +184,15 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   /** Cartão do autor publicado na rede (para "Conversar"). */
   getCard(author: string): Promise<string | null>;
   getBlob(hash: string): Promise<{ mime: string; data: string } | null>;
+  // 5c — posts e feed
+  /** Assina e publica um post no meu log. `entry` = registro assinado (o app guarda para republicar). */
+  postPublish(text: string): Promise<PostResult>;
+  /** Apaga um post meu (entrada "delete" assinada apontando para o hash dele). */
+  postDelete(targetHash: string): Promise<PostResult>;
+  /** Republica minhas entradas + cabeça nova (mantém réplicas; cobre publicações que falharam). */
+  logRepublish(entries: string[]): Promise<{ nodes: string[]; failed: string[]; stored: number }>;
+  /** Lê o log de um autor a partir de `fromSeq`, com a corrente conferida. Lança erro se o log foi adulterado. */
+  logRead(author: string, fromSeq: number, knownHash: string, max: number): Promise<LogRead>;
   /** Chave hex do banco SQLCipher (gerada e guardada no Keystore). */
   databaseKey(): string;
   parseCard(text: string): Promise<VerifiedCard>;
