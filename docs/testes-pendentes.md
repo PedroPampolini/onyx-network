@@ -136,7 +136,27 @@ Precisa do APK com a 5a.
   3. `snN bloqueados` lista A;
   4. `snN desbloquear <A>` desfaz.
 
-## 9. Só no PC (quando quiser)
+## 9. Lacunas: o que nenhum teste automático cobre
+- [ ] **Telas em geral:** não há teste automático de JS. Ao seguir as seções acima, anote qualquer tela quebrada,
+  texto cortado, botão que não responde ou travamento (com print).
+- [ ] **Feed com a rede de vários supernós (pelo Tor de verdade):**
+  1. Suba o cluster: `npm run cluster -- up 6`.
+  2. Rode `npm run cluster -- seeds` e coloque a lista em `app/app.json → expo.extra.supernode.seeds`. Reinicie o
+     Metro e mantenha o supernó de sempre rodando.
+  3. Repita as seções 4, 6 e 7 (perfil, posts, interações).
+  4. Com o painel aberto, confira no Banco geral que perfil, nome, posts e interações estão nos 3 responsáveis.
+  5. Derrube um responsável (`npm run cluster -- stop snN`) e confirme que o feed e a busca continuam funcionando.
+- [ ] **Tempo do feed pelo Tor:** com B seguindo 2–3 pessoas, puxe para atualizar e anote quanto leva (com o
+  supernó de sempre e com o cluster). Se passar de ~30 s, me avise: a otimização já está prevista no ADR 0022 (cache
+  dos K por autor e cabeças em lote).
+- [ ] **Foto grande:** no perfil, escolha uma foto original da câmera (vários MB). Esperado:
+  - a tela de recorte aparece e a foto publica sem erro;
+  - a foto aparece nítida no perfil e na busca do outro aparelho;
+  - se der "a foto ficou grande demais mesmo comprimida", anote o tamanho da original.
+- [ ] **APK antigo × APK novo (baixa prioridade):** com um aparelho no APK novo e o outro num build antigo, chat e
+  mailbox continuam funcionando; o antigo só não vê perfil, posts nem busca.
+
+## 10. Só no PC (quando quiser)
 - [ ] Rede de supernós pelo Tor com 6 + 1: [fase-5.md → 7. Roteiros de teste → 5.0](fase-5.md#50--rede-de-supernós-pc-tor-real).
 - [ ] Painel: Banco geral, banco por supernó, apagar supernó, resetar cluster, publicar post, apagar post, "ler log".
 - [ ] Observador (5.0c): com o cluster no ar, `npm run observador -- --cluster` → http://localhost:7100.
