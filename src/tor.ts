@@ -56,7 +56,14 @@ export async function startTor(opts: {
   const torrcPath = join(torDir, 'torrc');
   writeFileSync(torrcPath, torrc + '\n');
 
-  const child: ChildProcess = spawn(opts.torBin, ['-f', torrcPath], { stdio: ['ignore', 'pipe', 'pipe'] });
+  // Windows: grupo de processos próprio (sem console), para um Ctrl+C em OUTRO terminal não derrubar o Tor
+  // (aconteceu com o cluster: os supernós ficaram vivos sem Tor). Ele continua morrendo junto com o supernó por
+  // causa do __OwningControllerProcess.
+  const child: ChildProcess = spawn(opts.torBin, ['-f', torrcPath], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: process.platform === 'win32',
+    windowsHide: true,
+  });
   let resolveReady!: () => void;
   let rejectReady!: (e: Error) => void;
   const ready = new Promise<void>((res, rej) => {
@@ -81,13 +88,25 @@ export async function startTor(opts: {
     lines.forEach(onLine);
   });
   child.stderr?.on('data', (d: Buffer) => log.warn(`tor stderr: ${d.toString().trim()}`));
+  let stopping = false;
   child.on('exit', (code) => {
     rejectReady(new Error(`tor encerrou (código ${code})`));
+    if (stopping) return;
     if (code !== 0 && code !== null) log.error(`tor encerrou com código ${code}`);
+    // Sem Tor o supernó não alcança nem é alcançado: melhor encerrar (aparece "parado") do que ficar vivo e inútil.
+    log.error('sem Tor, o supernó não funciona — encerrando. Suba de novo (npm start, ou npm run cluster -- start snN).');
+    setTimeout(() => process.exit(1), 200);
   });
 
   const onion = opts.localPort ? await waitForHostname(join(hsDir, 'hostname'), 60_000) : '';
-  return { onion, ready, stop: () => child.kill() };
+  return {
+    onion,
+    ready,
+    stop: () => {
+      stopping = true;
+      child.kill();
+    },
+  };
 }
 
 async function waitForHostname(file: string, timeoutMs: number): Promise<string> {
