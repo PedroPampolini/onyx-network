@@ -18,6 +18,47 @@ forem testados.
 Se algo falhar: tire print do **Diagnóstico** dos dois aparelhos (ou copie o log) e me mande junto com o passo em
 que falhou.
 
+## Teste com UM celular só
+Os "outros usuários" são **autores de teste dos supernós**: o admin publica perfil e posts deles na rede, e o
+celular busca, segue, lê, curte, responde e silencia como faria com uma pessoa de verdade.
+
+**Preparação (PC):**
+1. `cd Onyx-Backend && npm start` (o supernó de sempre: mailbox e backup antigo) e, em outro terminal,
+   `npm run cluster -- up 6`. Espere todos ficarem verdes no `npm run painel` (~3 min).
+2. Rode `npm run cluster -- seeds`, coloque a lista em `app/app.json → expo.extra.supernode.seeds` e reinicie o
+   Metro (`npx expo start`).
+3. Crie 2 "pessoas" de teste (a tag é gerada no PC, leva alguns segundos):
+   ```
+   npm run cluster -- sn2 teste-perfil 1 ana Ana Teste
+   npm run cluster -- sn2 teste-perfil 2 bruno Bruno Teste
+   npm run cluster -- sn2 teste-post 1 primeiro post da Ana
+   npm run cluster -- sn2 teste-post 2 oi, aqui é o Bruno
+   ```
+   Para publicar mais posts depois, repita `teste-post` (depois que o celular segue, puxar para atualizar traz os
+   novos).
+
+**O que dá para testar (seções abaixo):**
+- **3 (backup):** restaurando a frase no mesmo celular.
+- **4 (perfil e tag):** tudo, **inclusive o tempo da tag no Redmi** e a foto grande. Na busca, `ana` e `bruno`
+  aparecem. "Conversar" com um autor de teste deve dar "ainda não publicou o endereço" (esperado: eles não têm
+  cartão, porque não são aparelhos).
+- **5 (seguir):** seguir Ana e Bruno, ver a lista e restaurar a frase.
+- **6 (feed):**
+  - os posts de Ana e Bruno chegam ao puxar para atualizar, e só os novos depois de mais um `teste-post`;
+  - os seus posts, apagar, "aguardando rede" (pare o cluster todo com `npm run cluster -- down` e publique) e
+    restaurar continuando a numeração.
+- **7 (interações):** curtir e responder posts da Ana. A sua resposta aparece na conversa, e
+  `npm run cluster -- sn2 ler <sua chave>` mostra `[curtiu …]` e `[resposta a …]` no seu log.
+- **8 (moderação):** silenciar Bruno (some do feed e da busca), filtro de palavras e o bloqueio do operador
+  (`snN bloquear <chave da Ana>`; a chave aparece em `npm run cluster -- sn2 teste-autores`).
+- **9 (lacunas):** feed pelo Tor e tempo do feed.
+
+**O que precisa de 2 celulares (fica para depois):**
+- seção 1 (mailbox de amigos);
+- na seção 2, o outro aparelho mandar mensagem para o restaurado;
+- "Conversar" levando a um chat de verdade;
+- ver no seu aparelho a curtida e a resposta feitas por outra pessoa nos SEUS posts.
+
 ## 1. Mailbox de amigos (4b), incluindo a correção do "aguardando B"
 Roteiro completo: [fase-4.md → Roteiro de teste (4b)](fase-4.md#roteiro-de-teste-4b).
 - [ ] Os dois com "Guardar para amigos" e "Usar amigos" ligados (é o padrão).
