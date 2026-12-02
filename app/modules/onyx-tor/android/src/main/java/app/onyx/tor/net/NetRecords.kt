@@ -54,6 +54,7 @@ object NetRecords {
     return when (type) {
       "name" -> "name:" + body.getString("name")
       "blob" -> "blob:" + blobHash(body.getString("data"))
+      "ref" -> "refs:" + body.getString("to")
       else -> label(type, rec.getString("author"))
     }
   }

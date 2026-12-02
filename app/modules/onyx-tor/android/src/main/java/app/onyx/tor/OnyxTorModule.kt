@@ -87,6 +87,13 @@ class OnyxTorModule : Module() {
     AsyncFunction("postPublish") { text: String -> requireNode().publishPost(text) }
     AsyncFunction("postDelete") { target: String -> requireNode().deletePost(target) }
     AsyncFunction("logRepublish") { entries: List<String> -> requireNode().republishLog(entries) }
+    // 5d — interações
+    AsyncFunction("postReply") { text: String, to: String, toAuthor: String -> requireNode().reply(text, to, toAuthor) }
+    AsyncFunction("postLike") { to: String, toAuthor: String -> requireNode().like(to, toAuthor) }
+    AsyncFunction("undoInteraction") { kind: String, seq: Double, hash: String, to: String, toAuthor: String ->
+      requireNode().undoInteraction(kind, seq.toLong(), hash, to, toAuthor)
+    }
+    AsyncFunction("getRefs") { to: String -> requireNode().getRefs(to) }
     AsyncFunction("logRead") { author: String, fromSeq: Double, knownHash: String, max: Int ->
       requireNode().readLog(author, fromSeq.toLong(), knownHash, max)
     }

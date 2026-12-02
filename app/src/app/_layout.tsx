@@ -71,6 +71,7 @@ function RootStack() {
         <Stack.Screen name="profile-edit" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="u/[author]" />
         <Stack.Screen name="following" />
+        <Stack.Screen name="post/[author]/[hash]" />
         <Stack.Screen name="lab" />
         <Stack.Screen name="design-system" />
       </Stack.Protected>

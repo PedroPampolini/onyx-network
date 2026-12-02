@@ -90,7 +90,7 @@ export type LogEntry = {
   seq: number;
   hash: string;
   prev: string;
-  kind: 'post' | 'delete' | 'deleted';
+  kind: 'post' | 'delete' | 'deleted' | 'reply' | 'like';
   text: string | null;
   target: string | null;
   ts: number;
@@ -99,6 +99,7 @@ export type LogEntry = {
   rec: string | null;
 };
 export type LogRead = { headSeq: number; headHash: string; entries: LogEntry[]; stale: string[]; from: string[] };
+export type Ref = { author: string; kind: 'reply' | 'like'; seq: number; hash: string; text: string | null; ts: number };
 export type PostResult = { entry: string; seq: number; hash: string; ts: number; nodes: string[]; failed: string[] };
 
 /** Perfil público (registro "profile" da rede, ADR 0021). */
@@ -191,6 +192,13 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   postDelete(targetHash: string): Promise<PostResult>;
   /** Republica minhas entradas + cabeça nova (mantém réplicas; cobre publicações que falharam). */
   logRepublish(entries: string[]): Promise<{ nodes: string[]; failed: string[]; stored: number }>;
+  // 5d — interações (a entrada mora no MEU log; o "ref" vai para o índice do post)
+  postReply(text: string, to: string, toAuthor: string): Promise<PostResult & { refNodes: string[] }>;
+  postLike(to: string, toAuthor: string): Promise<PostResult & { refNodes: string[] }>;
+  /** Desfaz curtida/resposta minha (entrada "delete" + ref inativo). */
+  undoInteraction(kind: 'like' | 'reply', seq: number, hash: string, to: string, toAuthor: string): Promise<PostResult & { refNodes: string[] }>;
+  /** Interações ativas de um post (assinaturas conferidas). Contagens aproximadas. */
+  getRefs(to: string): Promise<Ref[]>;
   /** Lê o log de um autor a partir de `fromSeq`, com a corrente conferida. Lança erro se o log foi adulterado. */
   logRead(author: string, fromSeq: number, knownHash: string, max: number): Promise<LogRead>;
   /** Chave hex do banco SQLCipher (gerada e guardada no Keystore). */

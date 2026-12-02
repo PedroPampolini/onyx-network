@@ -26,7 +26,7 @@ Status possíveis: `proposta`, `aceita`, `substituída por NNNN`.
 | [0019](0019-restauracao-endereco-e-backup.md) | Restaurar a frase recupera o .onion (derivado) e os contatos (backup cifrado no supernó) | aceita |
 | [0020](0020-rede-de-supernos.md) | Rede de supernós: Kademlia, registros assinados, entrada com checagem de volta e quarentena (Fase 5.0) | aceita |
 | [0021](0021-nome-tag-sem-cartorio.md) | Nome `pedro#123456` sem cartório (tag por prova de trabalho), perfil público, busca por nome (Fase 5a) | aceita |
-| [0022](0022-posts-e-feed.md) | Posts e feed: log encadeado por autor, leitura conferida, feed cronológico, seguir local e privado (Fases 5b/5c) | aceita |
+| [0022](0022-posts-e-feed.md) | Posts e feed: log encadeado por autor, leitura conferida, feed cronológico, seguir local e privado, respostas e curtidas (Fases 5b–5d) | aceita |
 
 Respostas às "decisões em aberto" da [especificação](../../especificacao_rede_social_descentralizada_tor.md#9-decisões-ainda-em-aberto)
 estão distribuídas nesses ADRs.

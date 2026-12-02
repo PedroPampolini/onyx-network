@@ -53,9 +53,31 @@
 - **Perfil público:** botão Seguir/Seguindo e lista de posts.
 - **Seguindo:** tela própria, com atalho na aba Perfil.
 
+### 5. Interações (5d)
+- **Resposta e curtida são entradas no log de QUEM interage:**
+  - `{kind: reply, text, to, to_author}`;
+  - `{kind: like, to, to_author}`.
+
+  O dono do post não controla nem consegue apagar.
+- **Índice do post:** um registro `ref` fica em `refs:<hash do post>`, nos K responsáveis por essa chave.
+  - Formato: `{to, to_author, kind, seq, hash, text?, active}`, assinado por quem interagiu.
+  - Uma referência por (autor, seq); o `ts` maior substitui.
+  - A resposta leva o próprio texto, então abrir a conversa é uma leitura só, e não uma por pessoa que respondeu.
+  - Máximo de 5.000 interações por post em cada supernó.
+- **Desfazer** (descurtir ou apagar uma resposta): entrada `delete` no meu log mais um `ref` com `active:false`.
+- **A republicação reconstrói os `ref` a partir do meu log** (ativos, ou inativos se apagados depois), então o índice
+  nunca fica para trás.
+- **Contagens aproximadas (≈):** cada supernó só sabe o que recebeu. As curtidas contam pessoas distintas. As
+  interações minhas que ainda não chegaram à rede entram pelo cache local.
+- **Telas:**
+  - curtir/descurtir e "responder / ver conversa" no card do post;
+  - tela de conversa (`/post/[autor]/[hash]`) com o post, ≈ curtidas, as respostas e um campo para responder;
+  - apagar a própria resposta.
+- **O feed continua só com posts.** Respostas aparecem na conversa do post.
+
 ## Consequências
 - **Não existe "descobrir".** Sem algoritmo e sem lista pública, só se acha gente pela busca por nome ou pelo QR.
-- **Respostas, curtidas e repostagens ficam para a 5d.**
+- **Repostar não entrou** (fica para depois, se fizer sentido).
 - **Imagens em post ficam para a 5f, opcional.**
 - **Custo de rede:** atualizar o feed faz uma busca e uma leitura por pessoa seguida, pelo Tor. Com muitas pessoas
   seguidas, isso fica lento. Falta otimizar com cache dos K por autor e `log.head` em lote.

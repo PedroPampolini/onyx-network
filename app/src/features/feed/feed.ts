@@ -60,7 +60,7 @@ async function applyEntries(author: string, entries: (LogEntry & { rec?: string 
       }
       await db.runAsync(
         `INSERT OR IGNORE INTO posts (author, seq, hash, kind, text, target, ts, rec, published) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        author, e.seq, e.hash, e.kind, e.kind === 'post' ? e.text : null, e.target, e.ts, author === me() ? (e.rec ?? null) : null, published ? 1 : 0,
+        author, e.seq, e.hash, e.kind, e.kind === 'post' || e.kind === 'reply' ? e.text : null, e.target, e.ts, author === me() ? (e.rec ?? null) : null, published ? 1 : 0,
       );
       if (e.kind === 'delete' && e.target) {
         await db.runAsync('UPDATE posts SET deleted = 1, text = NULL WHERE author = ? AND hash = ?', author, e.target);
@@ -175,6 +175,77 @@ export const feedStore = {
       await db.runAsync('UPDATE posts SET published = 1 WHERE author = ? AND published = 0', me());
       bump();
     }
+  },
+
+  // ------------------------------------------------------------ 5d: interações
+
+  /** O post pelo hash (do cache local), para abrir a conversa. */
+  async byHash(author: string, hash: string): Promise<Post | null> {
+    const r = await (await secureDb()).getFirstAsync<Row>(
+      `SELECT * FROM posts WHERE author = ? AND hash = ? AND kind = 'post' AND deleted = 0`,
+      author, hash,
+    );
+    return r ? toPost(r) : null;
+  },
+
+  /** Minha curtida ativa neste post (seq/hash da entrada), ou null. */
+  async myLike(post: Pick<Post, 'hash'>): Promise<{ seq: number; hash: string } | null> {
+    return (await secureDb()).getFirstAsync<{ seq: number; hash: string }>(
+      `SELECT seq, hash FROM posts WHERE author = ? AND kind = 'like' AND target = ? AND deleted = 0 ORDER BY seq DESC LIMIT 1`,
+      me(), post.hash,
+    );
+  },
+
+  async like(post: Post) {
+    if (!OnyxTor || !hasNet()) throw new Error('Este APK ainda não tem interações.');
+    if (await feedStore.myLike(post)) return;
+    const r = await OnyxTor.postLike(post.hash, post.author);
+    await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'like', text: null, target: post.hash, ts: r.ts, deleted: false, rec: r.entry }], r.nodes.length > 0);
+    bump();
+  },
+
+  async unlike(post: Post) {
+    if (!OnyxTor || !hasNet()) return;
+    const l = await feedStore.myLike(post);
+    if (!l) return;
+    const r = await OnyxTor.undoInteraction('like', l.seq, l.hash, post.hash, post.author);
+    await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'delete', text: null, target: l.hash, ts: r.ts, deleted: false, rec: r.entry }], r.nodes.length > 0);
+    bump();
+  },
+
+  async reply(post: Post, text: string) {
+    if (!OnyxTor || !hasNet()) throw new Error('Este APK ainda não tem interações.');
+    const r = await OnyxTor.postReply(text, post.hash, post.author);
+    await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'reply', text: text.trim(), target: post.hash, ts: r.ts, deleted: false, rec: r.entry }], r.nodes.length > 0);
+    nodeStore.log(`resposta publicada (índice do post em ${r.refNodes.join(', ') || 'nenhum supernó ainda'})`);
+    bump();
+  },
+
+  /** Apaga uma resposta MINHA (entrada "delete" + ref inativo no índice do post). */
+  async removeReply(reply: { seq: number; hash: string }, post: Post) {
+    if (!OnyxTor || !hasNet()) return;
+    const r = await OnyxTor.undoInteraction('reply', reply.seq, reply.hash, post.hash, post.author);
+    await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'delete', text: null, target: reply.hash, ts: r.ts, deleted: false, rec: r.entry }], r.nodes.length > 0);
+    bump();
+  },
+
+  /**
+   * Interações do post, lidas do índice na rede (assinadas por quem interagiu; contagens aproximadas).
+   * As minhas que ainda não chegaram à rede entram pelo cache local.
+   */
+  async interactions(post: Post): Promise<{ likes: number; replies: { author: string; seq: number; hash: string; text: string; ts: number }[] }> {
+    const refs = OnyxTor && hasNet() ? await OnyxTor.getRefs(post.hash) : [];
+    const mine = await (await secureDb()).getAllAsync<Row>(
+      `SELECT * FROM posts WHERE author = ? AND kind IN ('reply', 'like') AND target = ? AND deleted = 0`,
+      me(), post.hash,
+    );
+    const key = (a: string, s: number) => `${a}:${s}`;
+    const seen = new Set(refs.map((r) => key(r.author, r.seq)));
+    const all = [...refs, ...mine.filter((m) => !seen.has(key(m.author, m.seq))).map((m) => ({ author: m.author, kind: m.kind as 'reply' | 'like', seq: m.seq, hash: m.hash, text: m.text, ts: m.ts }))];
+    return {
+      likes: new Set(all.filter((r) => r.kind === 'like').map((r) => r.author)).size,
+      replies: all.filter((r) => r.kind === 'reply').map((r) => ({ author: r.author, seq: r.seq, hash: r.hash, text: r.text ?? '', ts: r.ts })).sort((a, b) => a.ts - b.ts),
+    };
   },
 
   async clear() {

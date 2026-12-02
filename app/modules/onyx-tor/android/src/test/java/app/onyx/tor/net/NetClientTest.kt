@@ -55,6 +55,7 @@ class NetClientTest {
             "name" -> "name|" + r.getString("author") + "|" + r.getJSONObject("body").getString("name")
             "blob" -> "blob|" + NetRecords.blobHash(r.getJSONObject("body").getString("data"))
             "entry" -> "entry|" + r.getString("author") + "|" + r.getJSONObject("body").getLong("seq").toString().padStart(10, '0')
+            "ref" -> "ref|" + r.getJSONObject("body").getString("to") + "|" + r.getString("author") + ":" + r.getJSONObject("body").getLong("seq")
             else -> r.getString("type") + "|" + r.getString("author")
           }
           val cur = n.store[k]
@@ -70,6 +71,8 @@ class NetClientTest {
         JSONObject().put("entries", JSONArray(n.store.filterKeys { it.startsWith("entry|$a|") }.toSortedMap().values
           .filter { it.getJSONObject("body").getLong("seq") >= from }.take(args.getInt("limit"))))
       }
+      "refs.list" -> JSONObject().put("refs", JSONArray(n.store.filterKeys { it.startsWith("ref|" + args.getString("to") + "|") }.values
+        .filter { it.getJSONObject("body").getBoolean("active") }))
       "name.search" -> JSONObject().put("entries", JSONArray(n.store.values.filter {
         it.getString("type") == "name" && it.getJSONObject("body").getString("name") == args.getString("name") && it.getJSONObject("body").getBoolean("active")
       }))
@@ -201,6 +204,31 @@ class NetClientTest {
       c.head(author); throw AssertionError("deveria falhar")
     } catch (_: NetClient.LogError) {
     }
+  }
+
+  // ------------------------------------------------------------ 5d: interações
+
+  @Test fun interactions_index_likes_replies_undo_and_forgery() {
+    val c = client()
+    val post = log(1)[0]
+    val to = NetRecords.hash(post)
+    fun ref(seed: ByteArray, ts: Long, seq: Long, kind: String, active: Boolean, text: String? = null) =
+      NetRecords.sign(seed, "ref", ts, JSONObject().put("to", to).put("to_author", author).put("kind", kind).put("seq", seq)
+        .put("hash", NetRecords.hash(post)).put("active", active).also { if (text != null) it.put("text", text) })
+    val bob = ByteArray(32) { 9 }
+    val carol = ByteArray(32) { 11 }
+    c.publish(listOf(ref(bob, 100, 1, "reply", true, "oi!"), ref(bob, 101, 2, "like", true), ref(carol, 102, 1, "like", true)))
+    var refs = c.refs(to)
+    assertEquals(2, refs.count { it.kind == "like" })
+    assertEquals(listOf("oi!"), refs.filter { it.kind == "reply" }.map { it.text })
+    // Bob descurte: mesma (autor, seq) com active=false e ts maior.
+    c.publish(listOf(ref(bob, 200, 2, "like", false)))
+    refs = c.refs(to)
+    assertEquals(1, refs.count { it.kind == "like" })
+    // Ref forjado (assinatura não bate) não conta.
+    val forged = JSONObject(ref(carol, 300, 5, "like", true).toString()).also { it.getJSONObject("body").put("seq", 6) }
+    nodes.forEach { it.store["ref|$to|forjado"] = forged }
+    assertEquals(1, c.refs(to).count { it.kind == "like" })
   }
 
   @Test fun discovered_nodes_are_remembered_between_instances() {

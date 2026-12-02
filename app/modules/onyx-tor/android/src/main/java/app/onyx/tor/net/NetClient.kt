@@ -321,8 +321,14 @@ class NetClient(
           } else {
             if (!NetRecords.verify(x) || x.optString("type") != "entry" || x.optString("author") != author) continue
             val b = x.getJSONObject("body")
+            // target: o que a entrada aponta — a entrada apagada (delete) ou o post da interação (reply/like: "to").
+            val target = when {
+              b.has("target") -> b.optString("target")
+              b.has("to") -> b.optString("to")
+              else -> null
+            }
             LogEntry(b.getLong("seq"), NetRecords.hash(x), b.optString("prev"), b.optString("kind"), b.optString("text").takeIf { b.has("text") },
-              b.optString("target").takeIf { b.has("target") }, x.getLong("ts"), false, x)
+              target, x.getLong("ts"), false, x)
           }
           if (e.seq in start..headSeq && e.seq !in got) got[e.seq] = e
         }
@@ -343,6 +349,34 @@ class NetClient(
       throw LogError("o log do autor mudou o passado (a entrada #$fromSeq não continua do que este aparelho já tinha)")
     }
     return LogRead(headSeq, headHash, out.reversed(), h.stale, h.from)
+  }
+
+  // ------------------------------------------------------------ 5d: interações (respostas e curtidas)
+
+  data class Ref(val author: String, val kind: String, val seq: Long, val hash: String, val text: String?, val ts: Long)
+
+  /**
+   * Interações de um post: pergunta aos K responsáveis por "refs:<hash do post>", confere assinatura de cada uma
+   * (assinada por quem interagiu), junta por (autor, seq) ficando com a mais nova, e devolve só as ativas.
+   * Contagens são aproximadas: cada supernó só sabe o que recebeu.
+   */
+  fun refs(to: String): List<Ref> {
+    val targets = lookup(NetRecords.dhtKey("refs:$to"))
+    val best = HashMap<String, JSONObject>()
+    targets.map { n -> pool.submit(Callable { call(n.addr, "refs.list", JSONObject().put("to", to)) }) }.forEach { f ->
+      val list = try { f.get(timeoutMs + 5_000, TimeUnit.MILLISECONDS).optJSONArray("refs") ?: JSONArray() } catch (_: Exception) { JSONArray() }
+      for (i in 0 until list.length()) {
+        val r = list.optJSONObject(i) ?: continue
+        if (!NetRecords.verify(r) || r.optString("type") != "ref" || r.getJSONObject("body").optString("to") != to) continue
+        val k = r.getString("author") + ":" + r.getJSONObject("body").optLong("seq")
+        val cur = best[k]
+        if (cur == null || cur.getLong("ts") < r.getLong("ts")) best[k] = r
+      }
+    }
+    return best.values.filter { it.getJSONObject("body").optBoolean("active") }.map {
+      val b = it.getJSONObject("body")
+      Ref(it.getString("author"), b.getString("kind"), b.getLong("seq"), b.getString("hash"), b.optString("text").takeIf { _ -> b.has("text") }, it.getLong("ts"))
+    }.sortedBy { it.ts }
   }
 
   fun wipe() {

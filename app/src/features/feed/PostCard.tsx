@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 
-import { Avatar, Card, Pill, Text, space, useTheme } from '../../design-system';
+import { Avatar, Card, IconButton, Pill, Text, space, useTheme } from '../../design-system';
 import { useFollows } from '../follows/follows';
 import { useIdentity } from '../identity/identityStore';
 import { fetchProfile, useMyProfile, usePhoto } from '../profile/profileStore';
@@ -43,7 +43,7 @@ export function formatWhen(ts: number, now = Date.now()): string {
   return d < 7 ? `${d} d` : new Date(ts).toLocaleDateString('pt-BR');
 }
 
-export function PostCard({ post }: { post: Post }) {
+export function PostCard({ post, showReply = true }: { post: Post; showReply?: boolean }) {
   const { color } = useTheme();
   const identity = useIdentity();
   const a = useAuthor(post.author);
@@ -82,13 +82,66 @@ export function PostCard({ post }: { post: Post }) {
       <Text style={{ color: color.text }} selectable>
         {post.text}
       </Text>
-      {isMe ? (
-        <Pressable accessibilityRole="button" onPress={confirmDelete} style={{ alignSelf: 'flex-end' }}>
-          <Text variant="caption" tone="muted">
-            Apagar
-          </Text>
-        </Pressable>
-      ) : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2] }}>
+        <LikeButton post={post} />
+        {showReply ? (
+          <IconButton
+            icon="chat"
+            accessibilityLabel="Responder / ver conversa"
+            size={36}
+            variant="plain"
+            onPress={() => router.push({ pathname: '/post/[author]/[hash]', params: { author: post.author, hash: post.hash } })}
+          />
+        ) : null}
+        <View style={{ flex: 1 }} />
+        {isMe ? (
+          <Pressable accessibilityRole="button" onPress={confirmDelete}>
+            <Text variant="caption" tone="muted">
+              Apagar
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
     </Card>
+  );
+}
+
+/** Curtir/descurtir. A curtida é uma entrada no MEU log + um "ref" no índice do post. */
+function LikeButton({ post }: { post: Post }) {
+  const v = useSyncExternalStore(feedStore.subscribe, feedStore.getVersion);
+  const [liked, setLiked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    feedStore
+      .myLike(post)
+      .then((l) => alive && setLiked(!!l))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [post, v]);
+  return (
+    <IconButton
+      icon="heart"
+      accessibilityLabel={liked ? 'Descurtir' : 'Curtir'}
+      accessibilityState={{ selected: liked }}
+      size={36}
+      variant={liked ? 'active' : 'plain'}
+      disabled={busy}
+      onPress={async () => {
+        setBusy(true);
+        setLiked(!liked);
+        try {
+          if (liked) await feedStore.unlike(post);
+          else await feedStore.like(post);
+        } catch (e) {
+          setLiked(liked);
+          Alert.alert('Não deu agora', String((e as Error)?.message ?? e));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    />
   );
 }

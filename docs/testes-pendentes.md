@@ -117,7 +117,15 @@ Precisa do APK com a 5a.
 - [ ] **Restaurar a frase em A:** "Meus posts" volta (diagnóstico: `posts: N post(s) meus recuperados da rede`). Um
   post novo continua a numeração (#4, #5…) em vez de recomeçar do #1.
 
-## 7. Só no PC (quando quiser)
+## 7. Respostas e curtidas (5d)
+- [ ] Em B, no feed, toque no **coração** de um post de A. Ele fica marcado. Toque de novo: desmarca.
+- [ ] Em B, toque no **balão** → abre a conversa → escreva uma resposta → Responder. A resposta aparece na lista.
+- [ ] Em A, abra o mesmo post (Meus posts → balão). Aparecem **≈ 1 curtida** (se B deixou curtido) e a resposta de B.
+- [ ] Em B, apague a própria resposta (Apagar → confirmar). Em A, reabra a conversa: a resposta sumiu.
+- [ ] Painel (com o cluster): `npm run cluster -- snN ler <chave de B>` mostra as entradas `[curtiu …]` e
+  `[resposta a …]` no log de B.
+
+## 8. Só no PC (quando quiser)
 - [ ] Rede de supernós pelo Tor com 6 + 1: [fase-5.md → 7. Roteiros de teste → 5.0](fase-5.md#50--rede-de-supernós-pc-tor-real).
 - [ ] Painel: Banco geral, banco por supernó, apagar supernó, resetar cluster, publicar post, apagar post, "ler log".
 - [ ] Observador (5.0c): com o cluster no ar, `npm run observador -- --cluster` → http://localhost:7100.

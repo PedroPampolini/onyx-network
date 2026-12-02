@@ -358,9 +358,54 @@ internal class OnyxNode(
     return appendEntry(org.json.JSONObject().put("kind", "delete").put("target", targetHash))
   }
 
+  // ---- 5d: interações. A entrada mora no MEU log; o "ref" (assinado por mim) vai para o índice do post.
+
+  private fun ref(kind: String, seq: Long, hash: String, to: String, toAuthor: String, text: String?, active: Boolean, ts: Long): org.json.JSONObject {
+    val body = org.json.JSONObject().put("to", to).put("to_author", toAuthor).put("kind", kind).put("seq", seq).put("hash", hash).put("active", active)
+    if (kind == "reply" && active && text != null) body.put("text", text)
+    return identity.signRecord("ref", ts, body)
+  }
+
+  private fun withRef(r: Map<String, Any>, kind: String, to: String, toAuthor: String, text: String?, active: Boolean, seq: Long, hash: String): Map<String, Any> {
+    val p = try {
+      requireNet().publish(listOf(ref(kind, seq, hash, to, toAuthor, text, active, System.currentTimeMillis())))
+    } catch (e: Exception) {
+      app.onyx.tor.net.NetClient.Published(emptyList(), 0, listOf(e.message ?: "falha"))
+    }
+    return r + mapOf("refNodes" to p.nodes)
+  }
+
+  private val HASH43 = Regex("^[A-Za-z0-9_-]{43}$")
+
+  fun reply(textInput: String, to: String, toAuthor: String): Map<String, Any> {
+    val text = textInput.trim()
+    require(text.isNotEmpty() && text.length <= 2000) { "resposta vazia ou grande demais (máximo 2000 caracteres)" }
+    require(HASH43.matches(to) && HASH43.matches(toAuthor)) { "post inválido" }
+    val r = appendEntry(org.json.JSONObject().put("kind", "reply").put("text", text).put("to", to).put("to_author", toAuthor))
+    return withRef(r, "reply", to, toAuthor, text, true, r["seq"] as Long, r["hash"] as String)
+  }
+
+  fun like(to: String, toAuthor: String): Map<String, Any> {
+    require(HASH43.matches(to) && HASH43.matches(toAuthor)) { "post inválido" }
+    val r = appendEntry(org.json.JSONObject().put("kind", "like").put("to", to).put("to_author", toAuthor))
+    return withRef(r, "like", to, toAuthor, null, true, r["seq"] as Long, r["hash"] as String)
+  }
+
+  /** Desfaz uma curtida/resposta minha: entrada "delete" no meu log + ref inativo no índice do post. */
+  fun undoInteraction(kind: String, seq: Long, hash: String, to: String, toAuthor: String): Map<String, Any> {
+    require(kind == "like" || kind == "reply") { "tipo inválido" }
+    val r = deletePost(hash)
+    return withRef(r, kind, to, toAuthor, null, false, seq, hash)
+  }
+
+  fun getRefs(to: String): List<Map<String, Any?>> = requireNet().refs(to).map {
+    mapOf("author" to it.author, "kind" to it.kind, "seq" to it.seq, "hash" to it.hash, "text" to it.text, "ts" to it.ts)
+  }
+
   /**
    * Republica as minhas entradas (guardadas pelo app) + uma cabeça nova assinada agora. Mantém as réplicas e cobre
-   * publicações que falharam. Só aceita entradas desta raiz.
+   * publicações que falharam. Só aceita entradas desta raiz. O índice de interações é RECONSTRUÍDO a partir do log
+   * (respostas/curtidas ativas, ou inativas se apagadas depois), então nunca fica para trás.
    */
   fun republishLog(entries: List<String>): Map<String, Any> {
     val (seq, hash) = myLogState()
@@ -369,7 +414,16 @@ internal class OnyxNode(
     val recs = entries.mapNotNull { runCatching { org.json.JSONObject(it) }.getOrNull() }
       .filter { app.onyx.tor.net.NetRecords.verify(it) && it.optString("author") == me && it.optString("type") == "entry" }
       .toMutableList()
-    recs += identity.signRecord("head", System.currentTimeMillis(), org.json.JSONObject().put("seq", seq).put("hash", hash))
+    val now = System.currentTimeMillis()
+    val deleted = recs.mapNotNull { it.getJSONObject("body").takeIf { b -> b.optString("kind") == "delete" }?.optString("target") }.toSet()
+    for (e in recs.toList()) {
+      val b = e.getJSONObject("body")
+      val kind = b.optString("kind")
+      if (kind != "reply" && kind != "like") continue
+      val h = app.onyx.tor.net.NetRecords.hash(e)
+      recs += ref(kind, b.getLong("seq"), h, b.getString("to"), b.getString("to_author"), b.optString("text").takeIf { b.has("text") }, h !in deleted, now)
+    }
+    recs += identity.signRecord("head", now, org.json.JSONObject().put("seq", seq).put("hash", hash))
     val p = requireNet().publish(recs)
     return mapOf("nodes" to p.nodes, "failed" to p.failed, "stored" to p.stored)
   }
