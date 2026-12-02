@@ -111,6 +111,8 @@ const HELP = `comandos:
   joins                       histórico de entradas e remoções
   stats                       disco, registros, uptime
   replicar | pingar           força a replicação / os pings agora
+  bloquear <autor> [motivo]   moderação do operador: este supernó deixa de guardar o autor (só aqui)
+  desbloquear <autor> | bloqueados
   teste-publicar [posts] [autores]   publica posts de teste (padrão 50 posts, 5 autores)
   teste-post [autor] <texto>  publica um post com o seu texto (autor de teste nº, padrão 1)
   teste-apagar <autor> <nº>   apaga o post nº daquele autor de teste
@@ -235,6 +237,22 @@ export async function command(ctx: AdminCtx, line: string): Promise<string> {
       if (!args[0]) return 'uso: nomes <nome>   (busca pela rede, como o app)';
       const list = await ctx.net.searchName(args[0]);
       return list.length ? list.map((x) => `${x.name}#${x.tag}  ${x.author}`).join('\n') : 'ninguém com esse nome';
+    }
+    case 'bloquear': {
+      const author = resolveAuthor(ctx, args[0] ?? '');
+      if (Array.isArray(author)) return 'uso: bloquear <autor (chave completa ou prefixo conhecido)> [motivo]';
+      const n = ctx.store.block(author, args.slice(1).join(' '));
+      return `este supernó não guarda mais ${short(author)} (${n} registro(s) apagados daqui). Os outros supernós não são afetados.`;
+    }
+    case 'desbloquear': {
+      const author = resolveAuthor(ctx, args[0] ?? '');
+      if (Array.isArray(author)) return 'uso: desbloquear <autor>';
+      ctx.store.unblock(author);
+      return `${short(author)} desbloqueado aqui (os registros voltam pela replicação e pela republicação do autor)`;
+    }
+    case 'bloqueados': {
+      const l = ctx.store.blockedList();
+      return l.length ? l.map((b) => `${b.author}  ${new Date(b.at).toISOString().slice(0, 10)}  ${b.reason}`).join('\n') : '(ninguém bloqueado neste supernó)';
     }
     case 'teste-autores':
       return testAuthors(ctx);

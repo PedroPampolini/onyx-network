@@ -23,6 +23,19 @@ test('entradas de resposta e curtida: formato', () => {
   assert.throws(() => checkRec(signRec(bob, 'entry', 1, { seq: 1, prev: '', kind: 'post', text: 'x', to: postHash, to_author: aliceKey })), /post inválido/);
 });
 
+test('moderação do operador: bloquear apaga o autor daqui, recusa o que vier e nem pede na replicação', () => {
+  const store = new RecordStore(new DatabaseSync(':memory:'));
+  const info = checkRec(post);
+  assert.equal(store.put(info).stored, true);
+  assert.equal(store.block(aliceKey, 'spam'), 1);
+  assert.equal(store.log(aliceKey, 1, 50).entries.length, 0);
+  assert.match(store.put(info).reason!, /não guarda este autor/);
+  assert.deepEqual(store.want([{ id: `entry|${aliceKey}|0000000001`, type: 'entry', author: aliceKey, slot: '0000000001', ver: 0 }]), []);
+  assert.equal(store.blockedList()[0].reason, 'spam');
+  store.unblock(aliceKey);
+  assert.equal(store.put(info).stored, true);
+});
+
 test('índice de interações: refs ativas, desfazer, e chave pelo post', () => {
   const store = new RecordStore(new DatabaseSync(':memory:'));
   const ref = (seed: Buffer, ts: number, seq: number, kind: 'reply' | 'like', active: boolean, text?: string) =>

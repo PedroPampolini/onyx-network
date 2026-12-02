@@ -54,10 +54,43 @@ export class RecordStore {
     } catch {
       /* já existe */
     }
+    // Moderação do OPERADOR (5e): autores que este supernó se recusa a guardar. Vale só aqui — não existe
+    // moderação global (o autor continua nos outros supernós e republica). É decisão local de quem roda o supernó.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS operator_blocks (
+        author TEXT PRIMARY KEY NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        at INTEGER NOT NULL
+      );
+    `);
+    for (const r of db.prepare('SELECT author FROM operator_blocks').all() as { author: string }[]) this.blocked.add(r.author);
+  }
+
+  private readonly blocked = new Set<string>();
+
+  isBlocked(author: string) {
+    return this.blocked.has(author);
+  }
+
+  /** O operador deixa de guardar este autor: apaga o que tem dele e recusa o que vier. */
+  block(author: string, reason = '', now = Date.now()): number {
+    this.db.prepare('INSERT INTO operator_blocks (author, reason, at) VALUES (?, ?, ?) ON CONFLICT(author) DO UPDATE SET reason = excluded.reason').run(author, reason, now);
+    this.blocked.add(author);
+    return Number(this.db.prepare('DELETE FROM dht_records WHERE author = ?').run(author).changes);
+  }
+
+  unblock(author: string) {
+    this.db.prepare('DELETE FROM operator_blocks WHERE author = ?').run(author);
+    this.blocked.delete(author);
+  }
+
+  blockedList() {
+    return this.db.prepare('SELECT author, reason, at FROM operator_blocks ORDER BY at DESC').all() as { author: string; reason: string; at: number }[];
   }
 
   put(info: RecInfo, now = Date.now()): PutResult {
     const { rec } = info;
+    if (this.blocked.has(rec.author)) return { stored: false, reason: 'o operador deste supernó não guarda este autor' };
     const cur = this.db
       .prepare('SELECT ver, hash FROM dht_records WHERE type = ? AND author = ? AND slot = ?')
       .get(rec.type, rec.author, info.slot) as { ver: number; hash: string } | undefined;
@@ -217,6 +250,7 @@ export class RecordStore {
     const q = this.db.prepare('SELECT ver, deleted FROM dht_records WHERE type = ? AND author = ? AND slot = ?');
     const out: string[] = [];
     for (const it of items) {
+      if (this.blocked.has(it.author)) continue; // bloqueado pelo operador: nem pede
       const cur = q.get(it.type, it.author, it.slot) as { ver: number; deleted: number } | undefined;
       if (!cur || (it.type !== 'entry' && cur.ver < it.ver)) out.push(it.id);
     }
