@@ -19,6 +19,14 @@ type Snapshot = { v: 1; ts: number; contacts: BackupContact[] };
 const UPLOAD_DELAY_MS = 10_000;
 const CARD_RETRY_MS = 10 * 60 * 1000;
 
+/**
+ * Fase 5.0b (ADR 0020): o backup também vai como registro assinado para os K supernós responsáveis da rede.
+ * Durante a transição, grava nos DOIS (rede e supernó fixo) e, ao ler, fica com o mais novo.
+ * Cada destino só é gravado se foi LIDO antes — falha de leitura num lado nunca apaga o backup de lá.
+ */
+const read = { net: false, old: false };
+const hasNet = () => typeof OnyxTor?.netBackupGet === 'function';
+
 let restored = false;
 let restoring: Promise<boolean> | null = null;
 let lastUploaded = '';
@@ -43,23 +51,48 @@ function currentContacts(): BackupContact[] {
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Lê o backup do supernó (uma vez por execução) e traz os contatos que faltam aqui. */
+/** Lê o backup (rede e supernó fixo, uma vez por execução) e traz os contatos que faltam aqui. */
 function restoreOnce(): Promise<boolean> {
   if (restored) return Promise.resolve(true);
   if (!restoring) {
     restoring = (async () => {
-      const r = await rpc<{ blob: string; ts: number } | null>('backup.get');
-      if (r?.blob) {
-        const plain = await OnyxTor!.openBackup(r.blob);
-        if (plain == null) {
-          nodeStore.log('backup no supernó não abre com esta frase — ignorado');
-        } else {
-          const snap = JSON.parse(plain) as Snapshot;
-          const n = await contactsStore.importBackup(Array.isArray(snap.contacts) ? snap.contacts : []);
-          if (n) nodeStore.log(`backup: ${n} contato(s) restaurado(s)`);
+      const found: { blob: string; ts: number; where: string }[] = [];
+      const errors: string[] = [];
+      if (hasNet() && !read.net) {
+        try {
+          const r = await OnyxTor!.netBackupGet();
+          read.net = true;
+          if (r?.blob) {
+            found.push({ blob: r.blob, ts: r.ts, where: `rede (${r.nodes.join(', ')})` });
+            if (r.stale.length) nodeStore.log(`backup: ${r.stale.join(', ')} tinham uma versão antiga`);
+          }
+        } catch (e) {
+          errors.push(`rede: ${errText(e)}`);
         }
       }
-      restored = true;
+      if (!read.old) {
+        try {
+          const r = await rpc<{ blob: string; ts: number } | null>('backup.get');
+          read.old = true;
+          if (r?.blob) found.push({ ...r, where: 'supernó' });
+        } catch (e) {
+          errors.push(`supernó: ${errText(e)}`);
+        }
+      }
+      if (!read.net && !read.old) throw new Error(errors.join('; '));
+      // Importa todos (só ADICIONA contatos que faltam), do mais novo para o mais antigo.
+      for (const b of found.sort((a, z) => z.ts - a.ts)) {
+        const plain = await OnyxTor!.openBackup(b.blob);
+        if (plain == null) {
+          nodeStore.log(`backup em ${b.where} não abre com esta frase — ignorado`);
+          continue;
+        }
+        const snap = JSON.parse(plain) as Snapshot;
+        const n = await contactsStore.importBackup(Array.isArray(snap.contacts) ? snap.contacts : []);
+        if (n) nodeStore.log(`backup: ${n} contato(s) restaurado(s) de ${b.where}`);
+      }
+      // Só dá por lido quando os dois lados responderam (ou não há rede neste APK): senão tenta de novo depois.
+      restored = read.old && (read.net || !hasNet());
       return true;
     })()
       .catch((e) => {
@@ -76,19 +109,36 @@ function restoreOnce(): Promise<boolean> {
 async function upload() {
   if (!OnyxTor || !supernode) return;
   await contactsStore.ensureLoaded();
-  if (!(await restoreOnce())) return; // nunca grava sem antes ler o que já existe
+  // Nunca grava sem antes ler o que já existe. Se um lado ainda não foi lido, ele fica de fora desta vez.
+  if (!(await restoreOnce()) && !read.net && !read.old) return;
   const contacts = currentContacts();
   const key = snapshotKey(contacts);
   if (key === lastUploaded) return;
   const ts = Date.now();
   const snap: Snapshot = { v: 1, ts, contacts };
   const blob = await OnyxTor.sealBackup(JSON.stringify(snap));
-  try {
-    await rpc('backup.put', { blob, ts });
-    lastUploaded = key;
-  } catch (e) {
-    nodeStore.log(`backup: falhou ao salvar (${errText(e)})`);
+  let ok = true;
+  if (read.net) {
+    try {
+      const r = await OnyxTor.netBackupPut(blob, ts);
+      if (r.nodes.length) nodeStore.log(`backup salvo na rede: ${r.nodes.join(', ')}${r.failed.length ? ` (falhou em ${r.failed.join(', ')})` : ''}`);
+      else ok = false;
+    } catch (e) {
+      ok = false;
+      nodeStore.log(`backup na rede: falhou (${errText(e)})`);
+    }
   }
+  if (read.old) {
+    try {
+      await rpc('backup.put', { blob, ts });
+    } catch (e) {
+      ok = false;
+      nodeStore.log(`backup no supernó: falhou (${errText(e)})`);
+    }
+  }
+  // Algum lado falhou ou ainda não foi lido (ex.: rede iniciando): tenta de novo em 1 min.
+  if (ok && restored) lastUploaded = key;
+  else scheduleUpload(60_000);
 }
 
 function scheduleUpload(delay = UPLOAD_DELAY_MS) {

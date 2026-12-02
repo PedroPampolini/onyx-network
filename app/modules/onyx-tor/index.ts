@@ -160,6 +160,14 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   openBackup(blob: string): Promise<string | null>;
   /** O contato mudou de .onion: a fila de saída passa a usar o novo e tenta já. */
   updatePeerOnion(root: string, onion: string): void;
+  // rede de supernós (ADR 0020) — sessões anônimas, registros assinados pela raiz
+  /** Sementes da rede (qualquer supernó serve de entrada). */
+  netSetSeeds(seeds: string[]): void;
+  netStatus(): { ready: boolean; known: number; seeds: number };
+  /** Grava o backup (já cifrado) nos K supernós responsáveis. */
+  netBackupPut(blob: string, ts: number): Promise<{ nodes: string[]; stored: number; failed: string[] }>;
+  /** Backup mais novo na rede (null = nenhum). `stale` = supernós que tinham uma versão mais antiga. */
+  netBackupGet(): Promise<{ blob: string; ts: number; nodes: string[]; stale: string[] } | null>;
   /** Chave hex do banco SQLCipher (gerada e guardada no Keystore). */
   databaseKey(): string;
   parseCard(text: string): Promise<VerifiedCard>;

@@ -65,14 +65,14 @@ app/                                  App Android (Expo SDK 58, React Native 0.8
       KeyVault.kt                     Segredos cifrados pelo Android Keystore
       identity/                       BIP-39, Ed25519, cartão, handshake, certificado de @ e log (Merkle)
       e2ee/                           libsignal: SignalStore, E2ee, padding
-    android/src/test/                 52 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox, filas, mailbox de amigos, .onion derivado e backup)
+    android/src/test/                 65 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox, filas, mailbox de amigos, .onion derivado, backup, rede de supernós)
 docs/                                 Este status, roadmap, fases, ADRs, design system, desenvolvimento
 protocol/test-vectors/v1.json         Vetores do protocolo (gerados pelo supernó, conferidos pelo Kotlin)
 ../Onyx-Backend/                      Supernó Node/TS (git próprio): Tor, handshake, cartório, log — ver README de lá
 ```
 
 ## Decisões
-Todas em [decisions/](decisions/README.md) (ADRs 0001–0019). As respostas do proprietário às "decisões em aberto"
+Todas em [decisions/](decisions/README.md) (ADRs 0001–0020). As respostas do proprietário às "decisões em aberto"
 da especificação estão nesses ADRs.
 
 ## Pendências técnicas conhecidas
@@ -85,6 +85,8 @@ Não bloqueiam, mas precisam ser tratadas antes de produção:
 - **Multiaparelho** (endereço Signal fixo no aparelho 1).
 - **Lint** (`expo lint`) não configurado.
 - **Busca de usuários indexada** no supernó (hoje só nome exato) — ver roadmap.
+- **Mailbox distribuída** (nos K supernós mais próximos) — o que falta está em
+  [fase-5.md](fase-5.md#pendência-mailbox-distribuída-não-fazer-agora).
 - **Supernó distribuído:** camada de armazenamento, líder/réplicas, Merkle persistente, modelo de vários cartórios —
   ver [roadmap.md](roadmap.md#supernó-distribuído-o-que-falta-no-backend-análise-de-2026-11-24).
 - **Fofoca de tree heads** entre aparelhos; **antiabuso** no registro de `@` (prova de trabalho); **Docker** do supernó.
@@ -101,8 +103,9 @@ Não bloqueiam, mas precisam ser tratadas antes de produção:
 - Detalhes em [fase-0.md](fase-0.md#resultados).
 
 ## Para retomar
+0. **Testes pendentes nos celulares:** [testes-pendentes.md](testes-pendentes.md).
 1. Ler [desenvolvimento.md](desenvolvimento.md) (como rodar, builds, testes) — para limpar o ambiente, skill
    `limpar-ambiente-dev`.
 2. Subir o supernó quando for usar username/busca: `cd ../Onyx-Backend && npm start`.
 3. **Fase 4:** testar a 4b pelo roteiro de [fase-4.md](fase-4.md#roteiro-de-teste-4b); com isso a Fase 4 fecha
-   (Foreground Service adiado). Depois: Fase 5 (rede social).
+   (Foreground Service adiado). Depois: Fase 5 (rede social) — planejamento completo em [fase-5.md](fase-5.md).

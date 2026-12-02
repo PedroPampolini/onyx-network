@@ -229,5 +229,159 @@
     "ts": 1700000000000,
     "signedBytes": "onyx-sth-v1|5|DSYHhjJ6rQdNwuDoXpUQSzPjdTBKIhlowZbNdVd8Gfo|1700000000000",
     "sig": "0dNQ2tPOTi201klICz3R9iAIwpKUOC4t0bPmw8-HZub7LkAEF480Wopu5LQBmfDqy5mTzXaLUzslFehM1HKKAw"
+  },
+  "net": {
+    "canon": [
+      {
+        "input": {
+          "b": 1,
+          "a": "x",
+          "c": [
+            true,
+            false,
+            null
+          ],
+          "d": {
+            "z": -5,
+            "y": 0
+          }
+        },
+        "canon": "{\"a\":\"x\",\"b\":1,\"c\":[true,false,null],\"d\":{\"y\":0,\"z\":-5}}"
+      },
+      {
+        "input": {
+          "text": "aspas \" barra \\ nova\nlinha\ttab\r\b\f fim"
+        },
+        "canon": "{\"text\":\"aspas \\\" barra \\\\ nova\\nlinha\\ttab\\r\\b\\f fim\"}"
+      },
+      {
+        "input": {
+          "text": "controle \u0001\u001f del acentos çãé ✓ emoji 🎉 sep  "
+        },
+        "canon": "{\"text\":\"controle \\u0001\\u001f del acentos çãé ✓ emoji 🎉 sep  \"}"
+      },
+      {
+        "input": {
+          "n": 9007199254740991,
+          "m": -9007199254740991,
+          "e": [],
+          "o": {}
+        },
+        "canon": "{\"e\":[],\"m\":-9007199254740991,\"n\":9007199254740991,\"o\":{}}"
+      }
+    ],
+    "records": [
+      {
+        "rec": {
+          "v": 1,
+          "type": "entry",
+          "author": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+          "ts": 1700000000000,
+          "body": {
+            "seq": 1,
+            "prev": "",
+            "kind": "post",
+            "text": "Olá \"rede\" ✓ 🎉\nsegunda linha"
+          },
+          "sig": "Vj70ueAtWA1B5kAwL34kXn02YUmTxyapbw3i-bcQxs-xlxGmbtywCJWq_Q0VNfyFiy4D5nqBx9uUIaRcxxPPBQ"
+        },
+        "signedBytes": "onyx-rec-v1|{\"author\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\",\"body\":{\"kind\":\"post\",\"prev\":\"\",\"seq\":1,\"text\":\"Olá \\\"rede\\\" ✓ 🎉\\nsegunda linha\"},\"ts\":1700000000000,\"type\":\"entry\",\"v\":1}",
+        "hash": "lh784Hma-qDPVdxYbvD6MSPm00zJEMkpDbEhqmX-a94",
+        "canon": "{\"author\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\",\"body\":{\"kind\":\"post\",\"prev\":\"\",\"seq\":1,\"text\":\"Olá \\\"rede\\\" ✓ 🎉\\nsegunda linha\"},\"sig\":\"Vj70ueAtWA1B5kAwL34kXn02YUmTxyapbw3i-bcQxs-xlxGmbtywCJWq_Q0VNfyFiy4D5nqBx9uUIaRcxxPPBQ\",\"ts\":1700000000000,\"type\":\"entry\",\"v\":1}",
+        "sig": "Vj70ueAtWA1B5kAwL34kXn02YUmTxyapbw3i-bcQxs-xlxGmbtywCJWq_Q0VNfyFiy4D5nqBx9uUIaRcxxPPBQ"
+      },
+      {
+        "rec": {
+          "v": 1,
+          "type": "entry",
+          "author": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+          "ts": 1700000000001,
+          "body": {
+            "seq": 2,
+            "prev": "lh784Hma-qDPVdxYbvD6MSPm00zJEMkpDbEhqmX-a94",
+            "kind": "delete",
+            "target": "lh784Hma-qDPVdxYbvD6MSPm00zJEMkpDbEhqmX-a94"
+          },
+          "sig": "FRE0vLlIUU786mWfg3BOkf3m359-6OQ4XCc4tgUNNh6o0UMcwqBtid1iE0_-4W2Sres9nhEdVJvTL1YpGW_wCQ"
+        },
+        "signedBytes": "onyx-rec-v1|{\"author\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\",\"body\":{\"kind\":\"delete\",\"prev\":\"lh784Hma-qDPVdxYbvD6MSPm00zJEMkpDbEhqmX-a94\",\"seq\":2,\"target\":\"lh784Hma-qDPVdxYbvD6MSPm00zJEMkpDbEhqmX-a94\"},\"ts\":1700000000001,\"type\":\"entry\",\"v\":1}",
+        "hash": "CzukUS7u0Hov1qFtfvxSgYx-YY0M2l1eOcHLXlA_-bo",
+        "canon": "{\"author\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\",\"body\":{\"kind\":\"delete\",\"prev\":\"lh784Hma-qDPVdxYbvD6MSPm00zJEMkpDbEhqmX-a94\",\"seq\":2,\"target\":\"lh784Hma-qDPVdxYbvD6MSPm00zJEMkpDbEhqmX-a94\"},\"sig\":\"FRE0vLlIUU786mWfg3BOkf3m359-6OQ4XCc4tgUNNh6o0UMcwqBtid1iE0_-4W2Sres9nhEdVJvTL1YpGW_wCQ\",\"ts\":1700000000001,\"type\":\"entry\",\"v\":1}",
+        "sig": "FRE0vLlIUU786mWfg3BOkf3m359-6OQ4XCc4tgUNNh6o0UMcwqBtid1iE0_-4W2Sres9nhEdVJvTL1YpGW_wCQ"
+      },
+      {
+        "rec": {
+          "v": 1,
+          "type": "head",
+          "author": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+          "ts": 1700000000002,
+          "body": {
+            "seq": 2,
+            "hash": "CzukUS7u0Hov1qFtfvxSgYx-YY0M2l1eOcHLXlA_-bo"
+          },
+          "sig": "KegebnKFqxuiP1PjFVYNlIS_zLhNK0wy6dj-QU56MaBYQuBiN0KkeSN1F5sJGVJSyIBmEQoEN_96FKpUGCyDDA"
+        },
+        "signedBytes": "onyx-rec-v1|{\"author\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\",\"body\":{\"hash\":\"CzukUS7u0Hov1qFtfvxSgYx-YY0M2l1eOcHLXlA_-bo\",\"seq\":2},\"ts\":1700000000002,\"type\":\"head\",\"v\":1}",
+        "hash": "rtotnxQGAOffnmwE3phFxkilew2s40LlO-0IxtjKRMc",
+        "canon": "{\"author\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\",\"body\":{\"hash\":\"CzukUS7u0Hov1qFtfvxSgYx-YY0M2l1eOcHLXlA_-bo\",\"seq\":2},\"sig\":\"KegebnKFqxuiP1PjFVYNlIS_zLhNK0wy6dj-QU56MaBYQuBiN0KkeSN1F5sJGVJSyIBmEQoEN_96FKpUGCyDDA\",\"ts\":1700000000002,\"type\":\"head\",\"v\":1}",
+        "sig": "KegebnKFqxuiP1PjFVYNlIS_zLhNK0wy6dj-QU56MaBYQuBiN0KkeSN1F5sJGVJSyIBmEQoEN_96FKpUGCyDDA"
+      },
+      {
+        "rec": {
+          "v": 1,
+          "type": "backup",
+          "author": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+          "ts": 1700000000003,
+          "body": {
+            "blob": "obk1.AAECAwQ"
+          },
+          "sig": "90dXnIxbtGHzFR9a5sNU-FgcFaXV-MgQ9R-a_YC2n7Pw2iDMLr_7XNEOuNKqvEssKxN2AwNqsbZ5U6bwRRtLDQ"
+        },
+        "signedBytes": "onyx-rec-v1|{\"author\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\",\"body\":{\"blob\":\"obk1.AAECAwQ\"},\"ts\":1700000000003,\"type\":\"backup\",\"v\":1}",
+        "hash": "98m_vXiXWaGtBj-RvVQMLt6gACub2LcZQoKeQzSZiKY",
+        "canon": "{\"author\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\",\"body\":{\"blob\":\"obk1.AAECAwQ\"},\"sig\":\"90dXnIxbtGHzFR9a5sNU-FgcFaXV-MgQ9R-a_YC2n7Pw2iDMLr_7XNEOuNKqvEssKxN2AwNqsbZ5U6bwRRtLDQ\",\"ts\":1700000000003,\"type\":\"backup\",\"v\":1}",
+        "sig": "90dXnIxbtGHzFR9a5sNU-FgcFaXV-MgQ9R-a_YC2n7Pw2iDMLr_7XNEOuNKqvEssKxN2AwNqsbZ5U6bwRRtLDQ"
+      }
+    ],
+    "dhtKey": {
+      "label": "log:iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "hex": "2997c8052e63272a52907b06e7f41f7d27409616422572e698e10982d13c16e0",
+      "backupLabel": "backup:iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "backupHex": "43738a87503fe0f05f97e2ec5a9224c645324b8cd97b2f2320a9b824531bb526"
+    },
+    "nodeRecord": {
+      "rec": {
+        "v": 1,
+        "key": "ypOsFwUYcHHWe4PH_w7-gQjo7EUwV113JoeTM9vavnw",
+        "addr": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "name": "sn1",
+        "ver": "onyx-net/1",
+        "ts": 1700000000000,
+        "sig": "5-RQy0qNwbvnNtZdWV4F26_CmxYsUnTleLgxx6IJYCNMCRRt7QS3H-LlPEbaPra7o5pTY5lEzXzqdrvBYT_hAQ"
+      },
+      "id": "c5b940ed3f65c391965de8295fc5d25f474fa57b48d36eb10ad363b8539c1b79",
+      "challenge": {
+        "nonce": "bm9uY2Utbm9uY2Utbm9uY2Ut",
+        "bytes": "onyx-node-chal-v1|bm9uY2Utbm9uY2Utbm9uY2Ut|cccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "sig": "gx-NMGzBwTmDyrnh2s7iV9XRqNxr5I482eF1ek3Of_qLbyCJdkl6HnjXRe4yZ0_dezmXZ8xSxgu16bX4zm5XAQ"
+      }
+    },
+    "closest": {
+      "target": "2997c8052e63272a52907b06e7f41f7d27409616422572e698e10982d13c16e0",
+      "keys": [
+        "bnoc3Smwt4_ROvTFWY_v9O8qlxZuPKby5Pv8zYBQW_E",
+        "iodf_x6zhFFXes1a_uQFRWVo3XyJ4JCGOgVXvHr0nxc",
+        "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o",
+        "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+      ],
+      "order": [
+        "iodf_x6zhFFXes1a_uQFRWVo3XyJ4JCGOgVXvHr0nxc",
+        "bnoc3Smwt4_ROvTFWY_v9O8qlxZuPKby5Pv8zYBQW_E",
+        "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o",
+        "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+      ]
+    }
   }
 }

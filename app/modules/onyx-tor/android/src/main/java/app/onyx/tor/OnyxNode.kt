@@ -199,6 +199,41 @@ internal class OnyxNode(
   fun ackInbound(ids: List<String>) = ids.forEach(queue::removeIn)
 
   /** O contato tem um .onion novo (cartão mais recente no supernó): redireciona a fila e tenta já. */
+  // ------------------------------------------------------------ rede de supernós (ADR 0020, Fase 5.0b)
+
+  private val netVault = KeyVault(context, "onyx_net")
+  @Volatile private var netSeeds: List<String> = emptyList()
+  @Volatile private var net: app.onyx.tor.net.NetClient? = null
+
+  /** Sementes (app.json): qualquer supernó serve de entrada; os outros são descobertos e guardados. */
+  fun setNetSeeds(list: List<String>) {
+    netSeeds = list
+    net?.setSeeds(list)
+  }
+
+  private fun requireNet() = net ?: throw IllegalStateException("rede ainda não está pronta (Tor iniciando)")
+
+  /** Backup cifrado como registro assinado, gravado nos K supernós responsáveis por "backup:<raiz>". */
+  fun netBackupPut(blob: String, ts: Long): Map<String, Any> {
+    val rec = identity.signRecord("backup", ts, org.json.JSONObject().put("blob", blob))
+    val p = requireNet().publish(listOf(rec))
+    return mapOf("nodes" to p.nodes, "stored" to p.stored, "failed" to p.failed)
+  }
+
+  /** O backup mais novo entre os K responsáveis (assinatura e autor conferidos). null = não há. */
+  fun netBackupGet(): Map<String, Any>? {
+    val root = identity.rootPublic() ?: throw IllegalStateException("identidade não criada")
+    val l = requireNet().latest("backup", root) ?: return null
+    return mapOf(
+      "blob" to l.rec.getJSONObject("body").getString("blob"),
+      "ts" to l.rec.getLong("ts"),
+      "nodes" to l.from,
+      "stale" to l.stale,
+    )
+  }
+
+  fun netStatus(): Map<String, Any> = mapOf("ready" to (net != null), "known" to (net?.knownCount() ?: 0), "seeds" to netSeeds.size)
+
   fun updatePeerOnion(root: String, onionInput: String) {
     val o = Wire.normalizeOnion(onionInput) ?: throw IllegalArgumentException("endereço .onion v3 inválido")
     queue.updateOnion(root, o)
@@ -337,6 +372,7 @@ internal class OnyxNode(
 
       onion = address
       hub = PeerHub(socksPort, this, e2ee(), this) { registryKey }
+      net = app.onyx.tor.net.NetClient(app.onyx.tor.net.TorNetTransport(socksPort), netVault, ::log).also { it.setSeeds(netSeeds) }
       watchTorEvents(control)
       // TorService sinaliza ON no primeiro circuito, antes do bootstrap terminar.
       // Conectar a .onion com bootstrap incompleto pode demorar muito; esperamos os 100%.

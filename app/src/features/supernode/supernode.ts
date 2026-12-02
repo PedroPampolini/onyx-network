@@ -24,6 +24,23 @@ export const supernode: SupernodeConfig | null =
 // e do .onion do supernó (mailbox para mensagens a quem está offline — ADR 0016).
 OnyxTor?.setSupernode(supernode?.onion ?? null, supernode?.registryKey ?? null);
 
+/**
+ * Sementes da rede de supernós (ADR 0020): app.json → expo.extra.supernode.seeds (lista de .onion).
+ * Qualquer supernó serve de entrada; os outros são descobertos. Sem lista, o supernó configurado é a semente.
+ */
+const rawSeeds = (raw as { seeds?: unknown } | undefined)?.seeds;
+export const netSeeds: string[] = [
+  ...(Array.isArray(rawSeeds) ? rawSeeds.filter((s): s is string => typeof s === 'string') : []),
+  ...(supernode ? [supernode.onion] : []),
+]
+  .map((s) => s.trim().replace(/\.onion$/, ''))
+  .filter((s, i, a) => /^[a-z2-7]{56}$/.test(s) && a.indexOf(s) === i);
+try {
+  OnyxTor?.netSetSeeds(netSeeds);
+} catch {
+  // APK antigo sem a rede (Fase 5.0b): segue só com o supernó fixo.
+}
+
 export type SupernodeStatus = 'unconfigured' | 'idle' | 'connecting' | 'online' | 'offline';
 
 let status: SupernodeStatus = supernode ? 'idle' : 'unconfigured';

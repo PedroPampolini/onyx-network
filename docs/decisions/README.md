@@ -24,6 +24,7 @@ Status possíveis: `proposta`, `aceita`, `substituída por NNNN`.
 | [0017](0017-filas-duraveis.md) | Filas duráveis: saída com novas tentativas automáticas, entrada até gravar | aceita |
 | [0018](0018-contatos-como-mailbox.md) | Contatos como mailbox: .onion separado, tokens, selo por amigo (Fase 4b) | aceita |
 | [0019](0019-restauracao-endereco-e-backup.md) | Restaurar a frase recupera o .onion (derivado) e os contatos (backup cifrado no supernó) | aceita |
+| [0020](0020-rede-de-supernos.md) | Rede de supernós: Kademlia, registros assinados, entrada com checagem de volta e quarentena (Fase 5.0) | aceita |
 
 Respostas às "decisões em aberto" da [especificação](../../especificacao_rede_social_descentralizada_tor.md#9-decisões-ainda-em-aberto)
 estão distribuídas nesses ADRs.

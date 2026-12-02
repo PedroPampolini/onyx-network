@@ -86,6 +86,10 @@ internal class IdentityStore(context: Context, private val vault: KeyVault) {
 
   fun openBackup(blob: String): String? = rootPriv()?.let { RootDerived.openBackup(it, blob) }
 
+  /** Registro da rede de supernós assinado pela raiz (ADR 0020). */
+  fun signRecord(type: String, ts: Long, body: org.json.JSONObject): org.json.JSONObject =
+    app.onyx.tor.net.NetRecords.sign(rootPriv() ?: throw IllegalStateException("identidade não criada"), type, ts, body)
+
   fun signWithDevice(message: ByteArray): String {
     val device = devicePriv() ?: throw IllegalStateException("identidade não criada")
     return Crypto.b64(Crypto.sign(device, message))

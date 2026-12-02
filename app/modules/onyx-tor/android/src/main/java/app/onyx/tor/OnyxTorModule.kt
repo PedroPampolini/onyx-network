@@ -59,6 +59,18 @@ class OnyxTorModule : Module() {
       n.invalidateCard()
     }
 
+    // ---------------------------------------------------------- rede de supernós (ADR 0020)
+
+    Function("netSetSeeds") { seeds: List<String> -> requireNode().setNetSeeds(seeds) }
+
+    Function("netStatus") { requireNode().netStatus() }
+
+    /** Grava o backup (já cifrado por sealBackup) nos K supernós responsáveis. */
+    AsyncFunction("netBackupPut") { blob: String, ts: Double -> requireNode().netBackupPut(blob, ts.toLong()) }
+
+    /** Backup mais novo na rede; null = nenhum. */
+    AsyncFunction("netBackupGet") { requireNode().netBackupGet() }
+
     /** Backup cifrado com chave derivada da frase (ADR 0019): só quem tem a frase abre. */
     AsyncFunction("sealBackup") { plain: String ->
       requireNode().identity.sealBackup(plain)

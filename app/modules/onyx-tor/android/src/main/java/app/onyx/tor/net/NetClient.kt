@@ -1,0 +1,267 @@
+package app.onyx.tor.net
+
+import app.onyx.tor.e2ee.KvStore
+import app.onyx.tor.identity.Crypto
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** Uma chamada RPC anônima a um supernó. Lança [NetRemoteError] se o supernó recusar. */
+fun interface NetTransport {
+  fun call(onion: String, op: String, args: JSONObject, timeoutMs: Long): JSONObject
+}
+
+class NetRemoteError(msg: String) : Exception(msg)
+
+/**
+ * Cliente da rede de supernós (ADR 0020), do lado do app. Sessões ANÔNIMAS: o supernó não sabe quem lê nem
+ * quem grava — a autoria vem da assinatura do registro.
+ *
+ *  - Conhece supernós pelas sementes (app.json) e guarda os que descobre (registros assinados) no KvStore.
+ *  - lookup(chave): busca Kademlia iterativa (α = 3 em paralelo) → os K = 3 mais próximos que responderam.
+ *  - publish(registros): grava nos K responsáveis de cada chave.
+ *  - latest(tipo, autor): pede aos K e fica com a versão mais nova VÁLIDA (assinatura e autor conferidos).
+ */
+class NetClient(
+  private val transport: NetTransport,
+  private val kv: KvStore,
+  private val log: (String) -> Unit,
+  private val k: Int = 3,
+  private val alpha: Int = 3,
+  private val timeoutMs: Long = 60_000,
+) {
+  @Volatile private var seeds: List<String> = emptyList()
+  private val known = ConcurrentHashMap<String, NodeRec>()
+  private val fails = ConcurrentHashMap<String, Int>()
+  private val pool = Executors.newFixedThreadPool(alpha.coerceAtLeast(3)) { r -> Thread(r, "onyx-net").apply { isDaemon = true } }
+
+  data class Published(val nodes: List<String>, val stored: Int, val failed: List<String>)
+  data class Latest(val rec: JSONObject, val from: List<String>, val stale: List<String>)
+
+  init {
+    for (name in kv.keys(NODE)) {
+      val rec = kv.get(name)?.let { runCatching { NodeRec.parse(JSONObject(it)) }.getOrNull() }
+      if (rec != null) known[rec.key] = rec else kv.remove(name)
+    }
+  }
+
+  fun setSeeds(list: List<String>) {
+    seeds = list.map { it.trim().removeSuffix(".onion") }.filter { Regex("^[a-z2-7]{56}$").matches(it) }.distinct()
+  }
+
+  fun knownCount() = known.size
+
+  private fun remember(rec: NodeRec) {
+    val cur = known[rec.key]
+    if (cur != null && cur.ts >= rec.ts) return
+    known[rec.key] = rec
+    kv.put(NODE + rec.key, rec.json.toString())
+    fails.remove(rec.key)
+  }
+
+  private fun failed(rec: NodeRec) {
+    val n = (fails[rec.key] ?: 0) + 1
+    fails[rec.key] = n
+    // Três falhas seguidas: esquece (volta a aparecer se algum supernó o indicar de novo).
+    if (n >= 3 && known.size > k) {
+      known.remove(rec.key)
+      kv.remove(NODE + rec.key)
+      fails.remove(rec.key)
+    }
+  }
+
+  private fun call(addr: String, op: String, args: JSONObject): JSONObject = transport.call(addr, op, args, timeoutMs)
+
+  /** Garante alguns supernós conhecidos, perguntando às sementes. */
+  fun bootstrap() {
+    if (known.size >= k) return
+    for (seed in seeds.shuffled()) {
+      try {
+        val r = call(seed, "net.seeds", JSONObject().put("n", 16))
+        val nodes = r.optJSONArray("nodes") ?: JSONArray()
+        for (i in 0 until nodes.length()) NodeRec.parse(nodes.optJSONObject(i))?.let(::remember)
+        if (known.size >= k) return
+      } catch (e: Exception) {
+        log("rede: semente ${seed.take(8)}… não respondeu (${e.message})")
+      }
+    }
+    if (known.isEmpty()) throw IllegalStateException("nenhum supernó alcançável (sementes: ${seeds.size})")
+  }
+
+  private fun sorted(target: ByteArray, xs: Collection<NodeRec>) = xs.sortedWith { a, b -> Xor.cmp(target, a.id, b.id) }
+
+  /** Busca Kademlia iterativa: os K supernós mais próximos de `target` que responderam. */
+  fun lookup(target: ByteArray): List<NodeRec> {
+    bootstrap()
+    val cand = LinkedHashMap<String, NodeRec>()
+    sorted(target, known.values).take(8).forEach { cand[it.key] = it }
+    val asked = HashSet<String>()
+    val answered = HashSet<String>()
+    repeat(8) {
+      val batch = sorted(target, cand.values).filter { it.key !in asked }.take(alpha)
+      if (batch.isEmpty()) return@repeat
+      batch.forEach { asked += it.key }
+      val results = batch.map { n ->
+        n to pool.submit(Callable { call(n.addr, "net.find_node", JSONObject().put("target", Xor.hex(target))) })
+      }
+      for ((n, f) in results) {
+        try {
+          val nodes = f.get(timeoutMs + 5_000, TimeUnit.MILLISECONDS).optJSONArray("nodes") ?: JSONArray()
+          answered += n.key
+          fails.remove(n.key)
+          for (i in 0 until minOf(nodes.length(), 20)) {
+            val r = NodeRec.parse(nodes.optJSONObject(i)) ?: continue
+            remember(r)
+            cand.putIfAbsent(r.key, r)
+          }
+        } catch (_: Exception) {
+          failed(n)
+        }
+      }
+      if (sorted(target, cand.values).take(k).all { it.key in asked }) return sorted(target, cand.values.filter { it.key in answered }).take(k)
+    }
+    return sorted(target, cand.values.filter { it.key in answered }).take(k)
+  }
+
+  /** Grava os registros nos K responsáveis de cada chave. */
+  fun publish(recs: List<JSONObject>): Published {
+    val groups = recs.groupBy { Xor.hex(NetRecords.dhtKey(NetRecords.label(it.getString("type"), it.getString("author")))) }
+    val ok = LinkedHashSet<String>()
+    val bad = LinkedHashSet<String>()
+    var stored = 0
+    for ((hex, list) in groups) {
+      val targets = lookup(hexBytes(hex))
+      val futures = targets.map { n ->
+        n to pool.submit(Callable { call(n.addr, "rec.putMany", JSONObject().put("recs", JSONArray(list))) })
+      }
+      for ((n, f) in futures) {
+        try {
+          val res = f.get(timeoutMs + 5_000, TimeUnit.MILLISECONDS).optJSONArray("results") ?: JSONArray()
+          for (i in 0 until res.length()) {
+            val r = res.optJSONObject(i) ?: continue
+            // "já guardado" também conta: o registro está lá.
+            if (r.optBoolean("stored") || r.optString("reason") == "já guardado") stored++
+          }
+          ok += n.name
+        } catch (e: Exception) {
+          bad += n.name
+          log("rede: falhou gravar em ${n.name} (${e.message})")
+        }
+      }
+    }
+    return Published(ok.toList(), stored, bad.toList())
+  }
+
+  /** A versão mais nova (e válida) de um registro de tipo único (head, backup…) do autor. */
+  fun latest(type: String, author: String): Latest? {
+    val targets = lookup(NetRecords.dhtKey(NetRecords.label(type, author)))
+    val got = targets.map { n ->
+      n to pool.submit(Callable { call(n.addr, "rec.get", JSONObject().put("type", type).put("author", author)) })
+    }.mapNotNull { (n, f) ->
+      try {
+        val rec = f.get(timeoutMs + 5_000, TimeUnit.MILLISECONDS).optJSONObject("rec") ?: return@mapNotNull null
+        if (!NetRecords.verify(rec) || rec.getString("type") != type || rec.getString("author") != author) {
+          log("rede: ${n.name} devolveu registro inválido — ignorado")
+          null
+        } else n to rec
+      } catch (_: Exception) {
+        null
+      }
+    }
+    if (got.isEmpty()) return null
+    val best = got.maxByOrNull { NetRecords.version(it.second) }!!.second
+    val v = NetRecords.version(best)
+    return Latest(
+      best,
+      got.filter { NetRecords.version(it.second) == v }.map { it.first.name },
+      got.filter { NetRecords.version(it.second) < v }.map { it.first.name },
+    )
+  }
+
+  fun wipe() {
+    known.clear()
+    kv.keys(NODE).forEach(kv::remove)
+  }
+
+  companion object {
+    private const val NODE = "net.node."
+    fun hexBytes(h: String) = ByteArray(h.length / 2) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+  }
+}
+
+/** Transporte real: WebSocket pelo SOCKS do Tor do app, sessão anônima, uma conexão por supernó (reaproveitada). */
+class TorNetTransport(socksPort: Int) : NetTransport {
+  private val http = okhttp3.OkHttpClient.Builder()
+    .proxy(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", socksPort)))
+    .connectTimeout(45, TimeUnit.SECONDS)
+    .readTimeout(0, TimeUnit.MILLISECONDS)
+    .build()
+  private val conns = ConcurrentHashMap<String, Conn>()
+
+  private inner class Conn(val onion: String) {
+    private val pending = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<JSONObject>>()
+    private val opened = java.util.concurrent.CompletableFuture<Unit>()
+    @Volatile var dead = false
+    private var n = 0
+    val ws: okhttp3.WebSocket = http.newWebSocket(okhttp3.Request.Builder().url("ws://$onion.onion/").build(), object : okhttp3.WebSocketListener() {
+      override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+        webSocket.send("""{"t":"anon"}""")
+        opened.complete(Unit)
+      }
+      override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+        val f = runCatching { JSONObject(text) }.getOrNull() ?: return
+        if (f.optString("t") != "rpc-r") return
+        pending.remove(f.optString("rid"))?.complete(f)
+      }
+      override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) = die("conexão encerrada")
+      override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) = die(t.message ?: "falha")
+    })
+
+    private fun die(why: String) {
+      dead = true
+      conns.remove(onion, this)
+      opened.completeExceptionally(IllegalStateException(why))
+      pending.values.forEach { it.completeExceptionally(IllegalStateException(why)) }
+      pending.clear()
+    }
+
+    fun call(op: String, args: JSONObject, timeoutMs: Long): JSONObject {
+      try {
+        opened.get(timeoutMs, TimeUnit.MILLISECONDS)
+      } catch (e: Exception) {
+        ws.cancel()
+        die("supernó inalcançável")
+        throw IllegalStateException("supernó inalcançável: ${(e.cause ?: e).message}")
+      }
+      val rid = synchronized(this) { (++n).toString() }
+      val f = java.util.concurrent.CompletableFuture<JSONObject>()
+      pending[rid] = f
+      ws.send(JSONObject().put("t", "rpc").put("rid", rid).put("op", op).put("args", args).toString())
+      val r = try {
+        f.get(timeoutMs, TimeUnit.MILLISECONDS)
+      } catch (e: java.util.concurrent.TimeoutException) {
+        // Pelo Tor, tempo esgotado costuma ser circuito morto: derruba para a próxima chamada abrir outro.
+        ws.cancel()
+        die("tempo esgotado")
+        throw IllegalStateException("supernó não respondeu")
+      } catch (e: java.util.concurrent.ExecutionException) {
+        throw IllegalStateException(e.cause?.message ?: "falha")
+      }
+      if (!r.optBoolean("ok")) throw NetRemoteError(r.optString("error", "recusado"))
+      return r.optJSONObject("result") ?: JSONObject()
+    }
+  }
+
+  override fun call(onion: String, op: String, args: JSONObject, timeoutMs: Long): JSONObject {
+    val c = conns.compute(onion) { _, cur -> if (cur == null || cur.dead) Conn(onion) else cur }!!
+    return c.call(op, args, timeoutMs)
+  }
+
+  fun close() {
+    conns.values.forEach { it.ws.close(1000, "fim") }
+    conns.clear()
+  }
+}
