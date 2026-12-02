@@ -107,5 +107,7 @@ Não bloqueiam, mas precisam ser tratadas antes de produção:
 1. Ler [desenvolvimento.md](desenvolvimento.md) (como rodar, builds, testes) — para limpar o ambiente, skill
    `limpar-ambiente-dev`.
 2. Subir o supernó quando for usar username/busca: `cd ../Onyx-Backend && npm start`.
-3. **Fase 4:** testar a 4b pelo roteiro de [fase-4.md](fase-4.md#roteiro-de-teste-4b); com isso a Fase 4 fecha
-   (Foreground Service adiado). Depois: Fase 5 (rede social) — planejamento completo em [fase-5.md](fase-5.md).
+3. **Fase 5** (branch `fase-5`): 5.0, 5.0b, 5.0c, 5a, 5b, 5c, 5d e 5e implementadas, aguardando o teste nos celulares
+   (APK novo + [testes-pendentes.md](testes-pendentes.md), que também cobre 4b e 4d). Plano e o que falta em
+   [fase-5.md](fase-5.md): 5f (imagens em posts, opcional), calibrar a tag no Redmi, decidir o `net.info`, mailbox
+   distribuída (pendência).
