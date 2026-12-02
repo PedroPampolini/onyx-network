@@ -4,10 +4,9 @@ Atualizado em 2026-12-02. Aparelhos: **A = S24+** e **B = Redmi Note 8 Pro**. Os
 forem testados.
 
 ## Antes de começar
-- [ ] **Instalar o APK mais novo** nos dois aparelhos.
-  - O build `100cbff2` tem HREQ + 4d + 5.0b, mas **não tem a 5a** (perfil e nome#tag, que precisa do seletor de
-    foto nativo).
-  - Para testar tudo de uma vez, use um build gerado depois do commit da 5a.
+- [ ] **Gerar e instalar o APK** da branch `fase-5` (commit `63e4d40` ou mais novo) nos dois aparelhos:
+  `cd app && npx eas-cli@latest build --platform android --profile development`.
+  - O build `100cbff2` está **desatualizado** (sem 5a–5e): não use.
 - [ ] **Começar do zero nos dois:** Configurações → Apps → Onyx → Armazenamento → Limpar dados.
   - O `@username` não existe mais (ADR 0021).
   - Anote as 24 palavras de A, que vão ser usadas no teste 2.
@@ -42,7 +41,7 @@ Roteiro completo: [fase-4.md → Roteiro de teste (4d)](fase-4.md#roteiro-de-tes
   aparecem. As conversas antigas não voltam, e isso é esperado.
 - [ ] B manda mensagem para A e **ela chega**, porque o endereço de A continua o mesmo.
 - [ ] A manda para B, e em B aparece o aviso de **número de segurança alterado** (esperado: chaves novas).
-- [ ] O `@username` de A continua o mesmo.
+- [ ] (Depois da seção 4) gerar a tag do mesmo nome de usuário em A dá a **mesma tag** de antes.
 
 ## 3. Backup na rede de supernós (5.0b)
 Roteiro completo: [fase-5.md → 5.0b](fase-5.md#50b--backup-na-rede-celulares-apk-novo).
