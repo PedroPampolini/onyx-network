@@ -402,7 +402,11 @@ export function formatLogRead(author: string, r: LogRead, ms: number): string {
           ? '(apagado pelo autor — só a marca)'
           : e.kind === 'delete'
             ? `[apaga a entrada ${String(e.target).slice(0, 8)}…]`
-            : `"${String(e.text).slice(0, 60)}"`;
+            : e.kind === 'like'
+              ? `[curtiu o post ${String(e.target).slice(0, 8)}…]`
+              : e.kind === 'reply'
+                ? `[resposta a ${String(e.target).slice(0, 8)}…] "${String(e.text).slice(0, 50)}"`
+                : `"${String(e.text).slice(0, 60)}"`;
     L.push(`   ${mark} #${String(e.seq).padEnd(4)} ${what}`);
     if (e.hash) {
       L.push(`          hash ${e.hash.slice(0, 12)}… ${e.status === 'ok' || e.status === 'apagado' ? '= esperado' : `≠ esperado ${expect.slice(0, 12)}…`}   prev → ${e.prev ? `${e.prev.slice(0, 12)}…` : '"" (primeira)'}   [veio de ${e.from}]`);

@@ -19,11 +19,16 @@ import { decodeVerifiedCard } from '../protocol/card.ts';
  *   blob   imagem (endereçada pelo hash) {mime, data}                     chave "blob:"+hash(bytes), imutável
  *   card   cartão de contato ("onyx1:…") {card}                           chave "card:"+autor, substitui se ts maior
  *          (para o "Conversar" a partir de um perfil: .onion e chave do aparelho, como o QR)
+ *   ref    interação com um post         {to, toAuthor, kind, seq, hash, text?, active}  chave "refs:"+to,
+ *          uma por (autor, seq), ts maior substitui (active:false = desfeita). Assinada por QUEM interagiu.
  * profile e name levam a prova da tag (Argon2id, ver tag.ts), conferida pelo supernó antes de gravar.
+ *
+ * Entradas do log (5c/5d): post {text} · delete {target} · reply {text, to, to_author} · like {to, to_author}.
+ * A resposta/curtida mora no log de QUEM respondeu/curtiu; o "ref" no índice do post é só o atalho para achá-las.
  */
 export type Rec = { v: 1; type: RecType; author: string; ts: number; body: Record<string, unknown>; sig: string };
-export type RecType = 'head' | 'entry' | 'backup' | 'profile' | 'name' | 'blob' | 'card';
-export const REC_TYPES: RecType[] = ['head', 'entry', 'backup', 'profile', 'name', 'blob', 'card'];
+export type RecType = 'head' | 'entry' | 'backup' | 'profile' | 'name' | 'blob' | 'card' | 'ref';
+export const REC_TYPES: RecType[] = ['head', 'entry', 'backup', 'profile', 'name', 'blob', 'card', 'ref'];
 
 export const MAX_POST_CHARS = 2000;
 export const MAX_ENTRY_BYTES = 4096;
@@ -102,17 +107,23 @@ export function checkRec(raw: unknown, now = Date.now()): RecInfo {
       ver = b.seq;
       break;
     case 'entry': {
-      if (!onlyKeys(b, ['seq', 'prev', 'kind', 'text', 'target']) || !isInt(b.seq, 1) || typeof b.prev !== 'string') {
+      if (!onlyKeys(b, ['seq', 'prev', 'kind', 'text', 'target', 'to', 'to_author']) || !isInt(b.seq, 1) || typeof b.prev !== 'string') {
         throw new RecError('entrada inválida');
       }
       if (b.seq === 1 ? b.prev !== '' : !HASH_RE.test(b.prev)) throw new RecError('entrada inválida (prev)');
+      const textOk = typeof b.text === 'string' && !!b.text.trim() && b.text.length <= MAX_POST_CHARS;
+      const toOk = typeof b.to === 'string' && HASH_RE.test(b.to) && typeof b.to_author === 'string' && HASH_RE.test(b.to_author);
       if (b.kind === 'post') {
-        if (typeof b.text !== 'string' || !b.text.trim() || b.text.length > MAX_POST_CHARS || 'target' in b) {
-          throw new RecError('post inválido');
-        }
+        if (!textOk || 'target' in b || 'to' in b || 'to_author' in b) throw new RecError('post inválido');
       } else if (b.kind === 'delete') {
-        if (typeof b.target !== 'string' || !HASH_RE.test(b.target) || 'text' in b) throw new RecError('apagamento inválido');
+        if (typeof b.target !== 'string' || !HASH_RE.test(b.target) || 'text' in b || 'to' in b || 'to_author' in b) {
+          throw new RecError('apagamento inválido');
+        }
         target = b.target;
+      } else if (b.kind === 'reply') {
+        if (!textOk || !toOk || 'target' in b) throw new RecError('resposta inválida');
+      } else if (b.kind === 'like') {
+        if (!toOk || 'text' in b || 'target' in b) throw new RecError('curtida inválida');
       } else {
         throw new RecError('tipo de entrada desconhecido');
       }
@@ -161,6 +172,25 @@ export function checkRec(raw: unknown, now = Date.now()): RecInfo {
       if (card.root !== r.author) throw new RecError('cartão de outra pessoa');
       label = `card:${r.author}`;
       ver = card.issuedAt;
+      break;
+    }
+    case 'ref': {
+      if (!onlyKeys(b, ['to', 'to_author', 'kind', 'seq', 'hash', 'text', 'active'])) throw new RecError('interação inválida');
+      if (typeof b.to !== 'string' || !HASH_RE.test(b.to) || typeof b.to_author !== 'string' || !HASH_RE.test(b.to_author)) {
+        throw new RecError('interação inválida (alvo)');
+      }
+      if (!isInt(b.seq, 1) || typeof b.hash !== 'string' || !HASH_RE.test(b.hash) || typeof b.active !== 'boolean') {
+        throw new RecError('interação inválida');
+      }
+      if (b.kind === 'reply') {
+        if (b.active && (typeof b.text !== 'string' || !b.text.trim() || b.text.length > MAX_POST_CHARS)) throw new RecError('resposta inválida');
+      } else if (b.kind !== 'like' || 'text' in b) {
+        throw new RecError('interação inválida (tipo)');
+      }
+      if (Buffer.byteLength(text) > MAX_ENTRY_BYTES + 512) throw new RecError('interação grande demais');
+      label = `refs:${b.to}`;
+      slot = `${r.author}:${String(b.seq).padStart(10, '0')}`;
+      ver = r.ts;
       break;
     }
     case 'blob': {

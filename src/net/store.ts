@@ -14,6 +14,8 @@ export type DeletedMark = { seq: number; hash: string; prev: string; deleted: tr
 export const DEFAULT_QUOTA_BYTES = 20 * 1024 * 1024;
 /** Índice de nomes: no máximo esta quantidade de contas por nome em cada supernó (antispam). */
 export const MAX_PER_NAME = 1000;
+/** Interações (respostas + curtidas) guardadas por post em cada supernó (antispam). */
+export const MAX_REFS_PER_POST = 5000;
 
 const itemId = (type: string, author: string, slot: string) => `${type}|${author}|${slot}`;
 
@@ -71,6 +73,10 @@ export class RecordStore {
     if (!cur && rec.type === 'name') {
       const n = (this.db.prepare("SELECT COUNT(*) AS n FROM dht_records WHERE type = 'name' AND dkey = ?").get(info.dkey.toString('hex')) as { n: number }).n;
       if (n >= MAX_PER_NAME) return { stored: false, reason: 'limite de contas com este nome neste supernó' };
+    }
+    if (!cur && rec.type === 'ref') {
+      const n = (this.db.prepare("SELECT COUNT(*) AS n FROM dht_records WHERE type = 'ref' AND dkey = ?").get(info.dkey.toString('hex')) as { n: number }).n;
+      if (n >= MAX_REFS_PER_POST) return { stored: false, reason: 'limite de interações neste post neste supernó' };
     }
 
     // Entrada já apagada pelo autor: guarda só a marca, nunca o conteúdo.
@@ -150,6 +156,16 @@ export class RecordStore {
       this.db
         .prepare("SELECT rec FROM dht_records WHERE type = 'name' AND dkey = ? ORDER BY ver DESC LIMIT 1000")
         .all(dkeyHex) as { rec: string }[]
+    )
+      .map((r) => JSON.parse(r.rec) as Rec)
+      .filter((r) => r.body.active === true)
+      .slice(0, limit);
+  }
+
+  /** Interações de um post (só as ativas), as mais recentes primeiro. */
+  refs(dkeyHex: string, limit = 500): Rec[] {
+    return (
+      this.db.prepare("SELECT rec FROM dht_records WHERE type = 'ref' AND dkey = ? ORDER BY ver DESC LIMIT 5000").all(dkeyHex) as { rec: string }[]
     )
       .map((r) => JSON.parse(r.rec) as Rec)
       .filter((r) => r.body.active === true)

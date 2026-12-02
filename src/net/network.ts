@@ -228,6 +228,12 @@ export class Network {
         if (!isValidName(name)) throw new NetError('nome inválido');
         return { entries: this.o.store.names(dhtKey(`name:${name}`).toString('hex')) };
       }
+      case 'refs.list': {
+        this.countRead();
+        const to = String(args.to ?? '');
+        if (!/^[A-Za-z0-9_-]{43}$/.test(to)) throw new NetError('post inválido');
+        return { refs: this.o.store.refs(dhtKey(`refs:${to}`).toString('hex')) };
+      }
       case 'rec.blob': {
         this.countRead();
         return { rec: this.o.store.blob(String(args.hash ?? '')) };
@@ -901,8 +907,9 @@ export async function readLogFrom(
       prev: g.prev,
       from: g.from,
       kind: g.rec ? String(g.rec.body.kind) : undefined,
-      text: g.rec?.body.kind === 'post' ? String(g.rec.body.text) : undefined,
-      target: g.rec?.body.kind === 'delete' ? String(g.rec.body.target) : undefined,
+      text: g.rec?.body.kind === 'post' || g.rec?.body.kind === 'reply' ? String(g.rec.body.text) : undefined,
+      // delete: entrada apagada; reply/like: post alvo da interação
+      target: g.rec?.body.kind === 'delete' ? String(g.rec.body.target) : g.rec?.body.to ? String(g.rec.body.to) : undefined,
       ts: g.rec?.ts,
     });
     expect = g.prev;
