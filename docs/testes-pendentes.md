@@ -4,8 +4,8 @@ Atualizado em 2026-12-02. Aparelhos: **A = S24+** e **B = Redmi Note 8 Pro**. Os
 forem testados.
 
 ## Antes de começar
-- [ ] **Gerar e instalar o APK** da branch `fase-5` (commit `63e4d40` ou mais novo) nos dois aparelhos:
-  `cd app && npx eas-cli@latest build --platform android --profile development`.
+- [ ] **Instalar o APK** da branch `fase-5` nos dois aparelhos. Build `a37f6e98`, disparado em 2026-12-02 a partir
+  do commit `7feb7e5`: https://expo.dev/accounts/pedromendicino/projects/onyx/builds/a37f6e98-bf0a-4b37-88ce-00f90e78454c
   - O build `100cbff2` está **desatualizado** (sem 5a–5e): não use.
 - [ ] **Começar do zero nos dois:** Configurações → Apps → Onyx → Armazenamento → Limpar dados.
   - O `@username` não existe mais (ADR 0021).
