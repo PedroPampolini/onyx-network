@@ -142,7 +142,7 @@ async function openWithKey(key: string): Promise<SQLite.SQLiteDatabase> {
 /** SQLITE_NOTADB (26): "file is not a database" — com SQLCipher, é chave errada. */
 function isWrongKey(e: unknown): boolean {
   const msg = e instanceof Error ? e.message : String(e);
-  return /not a database|code 26/i.test(msg);
+  return /not a database|code 26\b/i.test(msg);
 }
 
 /** Copia contatos do banco antigo, que não era cifrado (Fase 1), e o apaga. */
