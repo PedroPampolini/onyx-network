@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { after, test } from 'node:test';
+
+import { Backups } from '../src/backup/backup.ts';
+import { Mailbox } from '../src/mailbox/mailbox.ts';
+import { Network, type NetTiming } from '../src/net/network.ts';
+import { signNodeRecord } from '../src/net/nodeRecord.ts';
+import { recHash, signRec } from '../src/net/records.ts';
+import { RecordStore } from '../src/net/store.ts';
+import { makeTransport } from '../src/net/transport.ts';
+import { Observer } from '../src/observer/observer.ts';
+import { encodeCard, issueCard } from '../src/protocol/card.ts';
+import { b64, publicKey, randomBytes } from '../src/protocol/crypto.ts';
+import { Registry } from '../src/registry/registry.ts';
+import { ConnStats, startServer } from '../src/server.ts';
+import { onion } from './helpers.ts';
+
+const TIMING: NetTiming = {
+  probationMs: 200,
+  pingEveryMs: 80,
+  deadAfterMs: 60_000,
+  syncEveryMs: 200,
+  graceMs: 60_000,
+  joinCooldownMs: 50,
+  joinRetryMs: 100,
+  rpcTimeoutMs: 3000,
+  limitWindowMs: 60_000,
+};
+const stops: (() => void)[] = [];
+after(() => stops.forEach((s) => s()));
+
+async function mkNode(name: string, seeds: string[]) {
+  const db = new DatabaseSync(':memory:');
+  const seed = randomBytes(32);
+  let net: Network | null = null;
+  const card = issueCard(seed, publicKey(randomBytes(32)), onion('x'), name, Date.now());
+  const wss = await startServer({
+    port: 0,
+    registry: new Registry(db, seed, b64(publicKey(seed))),
+    mailbox: new Mailbox(db),
+    backups: new Backups(db),
+    myCard: () => card,
+    myCardEncoded: () => encodeCard(card),
+    deviceSeed: randomBytes(32),
+    net: () => net,
+    stats: new ConnStats(),
+  });
+  const transport = makeTransport({ mode: 'direct', timeoutMs: 3000 });
+  net = new Network({
+    self: signNodeRecord(seed, `127.0.0.1:${(wss.address() as { port: number }).port}`, name, Date.now()),
+    seed,
+    db,
+    store: new RecordStore(db),
+    transport,
+    seeds,
+    timing: TIMING,
+    limits: { joinsPerWindow: 50, perAnnouncerPerWindow: 50, discoverPerWindow: 500 },
+    allowDirect: true,
+  });
+  net.start();
+  const stop = () => {
+    net!.stop();
+    transport.close();
+    wss.clients.forEach((c) => c.terminate());
+    wss.close();
+  };
+  stops.push(stop);
+  return { name, net, stop };
+}
+
+async function waitFor(what: string, cond: () => boolean, ms = 15_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (cond()) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.fail(`tempo esgotado: ${what}`);
+}
+
+test('observador: vê a rede por amostragem, estima o tamanho, mede divulgação e vida', async () => {
+  const nodes = [await mkNode('sn1', [])];
+  for (let i = 2; i <= 10; i++) nodes.push(await mkNode(`sn${i}`, [nodes[0].net.self.addr]));
+  // Com 10, a busca pelo próprio ID não basta (devolve só 8): o refresh com ID aleatório completa a malha.
+  await waitFor('10 supernós se conhecem', () => nodes.every((n) => n.net.activePeers().length === 9), 40_000);
+
+  const transport = makeTransport({ mode: 'direct', timeoutMs: 3000 });
+  stops.push(() => transport.close());
+  const obs = new Observer({ db: new DatabaseSync(':memory:'), transport, seeds: [nodes[4].net.self.addr], allowDirect: true });
+
+  for (let i = 0; i < 25; i++) await obs.step();
+  const st = obs.state();
+  assert.equal(st.seen, 10);
+  assert.ok(st.alive >= 9, `vivos: ${st.alive}`);
+  // Estimativa estatística: com 10 supernós, deve cair numa faixa razoável.
+  assert.ok(st.estimate! >= 3 && st.estimate! <= 40, `estimativa ${st.estimate}`);
+
+  // Divulgação: todos conhecem o sn7.
+  const sn7 = nodes[6].net.self.key;
+  const p = await obs.propagation(sn7);
+  assert.equal(p.know.length, p.asked.length);
+
+  // Saúde de um autor, como o "ler" do admin.
+  const seed = randomBytes(32);
+  const e1 = signRec(seed, 'entry', Date.now(), { seq: 1, prev: '', kind: 'post', text: 'oi' });
+  await nodes[2].net.publish([e1, signRec(seed, 'head', Date.now(), { seq: 1, hash: recHash(e1) })]);
+  const r = await obs.author(e1.author);
+  assert.equal(r.verified, true);
+  assert.equal(r.head!.seq, 1);
+
+  // Um supernó cai: o teste de vida mostra.
+  nodes[8].stop();
+  assert.equal(await obs.checkAlive(nodes[8].net.self.key), false);
+  assert.equal(obs.state().dead, 1);
+});

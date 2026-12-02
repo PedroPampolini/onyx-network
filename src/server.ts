@@ -7,6 +7,8 @@ import { log } from './log.ts';
 import { BackupError, type Backups } from './backup/backup.ts';
 import { MailboxError, type Mailbox } from './mailbox/mailbox.ts';
 import { RegistryError, type Registry } from './registry/registry.ts';
+import { NetError, type NetworkLike } from './net/api.ts';
+import { RecError } from './net/records.ts';
 
 /**
  * Servidor WebSocket atrás do .onion (escuta só em 127.0.0.1).
@@ -19,11 +21,25 @@ import { RegistryError, type Registry } from './registry/registry.ts';
  *      contatos: card.get {root} (último cartão conhecido) | backup.put {blob,ts} | backup.get (só o próprio)
  *      {"t":"rpc-r","rid":"<id>","ok":true,"result":{...}}  |  {"t":"rpc-r","rid":"<id>","ok":false,"error":"..."}
  *    O supernó só sabe QUEM pediu (raiz autenticada) — não participa de E2EE.
+ *
+ * 3) Sessão ANÔNIMA (Fase 5, ADR 0020): primeiro frame {"t":"anon"}, sem identidade. Usada pelos outros
+ *    supernós e (depois) pelos apps para ler/gravar registros assinados. Ninguém é identificado.
  */
 // keys.put leva até 25 pacotes de ~2,5 KB; mbox.put até 64 KB de envelope.
 const MAX_FRAME = 512 * 1024;
 const HANDSHAKE_TIMEOUT_MS = 30_000;
 const RPC_PER_MINUTE = 60;
+// Sessões anônimas são usadas na replicação entre supernós (lotes): limite maior.
+const ANON_RPC_PER_MINUTE = 1200;
+const ANON_IDLE_MS = 5 * 60_000;
+
+/** O que o admin pode ver das conexões abertas (o mesmo que qualquer operador veria). */
+export class ConnStats {
+  /** Apps autenticados (mailbox, backup): raiz de cada conexão. */
+  readonly apps = new Map<object, string>();
+  anon = 0;
+  anonTotal = 0;
+}
 
 export type ServerDeps = {
   port: number;
@@ -33,6 +49,8 @@ export type ServerDeps = {
   myCard: () => IdentityCard;
   myCardEncoded: () => string;
   deviceSeed: Uint8Array;
+  net?: () => NetworkLike | null;
+  stats?: ConnStats;
 };
 
 export function startServer(deps: ServerDeps): Promise<WebSocketServer> {
@@ -46,6 +64,8 @@ export function startServer(deps: ServerDeps): Promise<WebSocketServer> {
 
 class Connection {
   private peer: IdentityCard | null = null;
+  private anon = false;
+  private idle: NodeJS.Timeout | null = null;
   private hello: { card: IdentityCard; nI: string; nR: string } | null = null;
   private rpcTimes: number[] = [];
 
@@ -54,9 +74,14 @@ class Connection {
     private readonly deps: ServerDeps,
   ) {
     const timer = setTimeout(() => {
-      if (!this.peer) ws.close(4001, 'handshake expirou');
+      if (!this.peer && !this.anon) ws.close(4001, 'handshake expirou');
     }, HANDSHAKE_TIMEOUT_MS);
-    ws.on('close', () => clearTimeout(timer));
+    ws.on('close', () => {
+      clearTimeout(timer);
+      if (this.idle) clearTimeout(this.idle);
+      deps.stats?.apps.delete(this);
+      if (this.anon && deps.stats) deps.stats.anon--;
+    });
     ws.on('message', (raw, isBinary) => {
       if (isBinary) return ws.close(1003, 'só texto');
       let json: Record<string, unknown>;
@@ -81,7 +106,19 @@ class Connection {
 
   private onFrame(j: Record<string, unknown>) {
     if (this.peer) return this.onAuthed(j);
+    if (this.anon) return this.onAnon(j);
     switch (j.t) {
+      case 'anon': {
+        if (this.hello) throw new Error('anon depois de hello');
+        if (!this.deps.net?.()) throw new Error('rede indisponível');
+        this.anon = true;
+        if (this.deps.stats) {
+          this.deps.stats.anon++;
+          this.deps.stats.anonTotal++;
+        }
+        this.touch();
+        return;
+      }
       case 'hello': {
         if (this.hello) throw new Error('hello repetido');
         const card = decodeVerifiedCard(String(j.card));
@@ -101,6 +138,7 @@ class Connection {
           throw new Error('prova de identidade inválida');
         }
         this.peer = card;
+        this.deps.stats?.apps.set(this, card.root);
         this.deps.registry.rememberCard(card);
         log.info(`conectado: ${card.root.slice(0, 8)}…`);
         return;
@@ -108,6 +146,35 @@ class Connection {
       default:
         throw new Error('frame antes da autenticação');
     }
+  }
+
+  private touch() {
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = setTimeout(() => this.ws.close(1000, 'inativa'), ANON_IDLE_MS);
+  }
+
+  private onAnon(j: Record<string, unknown>) {
+    if (j.t !== 'rpc') return;
+    this.touch();
+    const rid = String(j.rid ?? '').slice(0, 64);
+    const reply = (body: object) => this.send({ t: 'rpc-r', rid, ...body });
+    const now = Date.now();
+    this.rpcTimes = this.rpcTimes.filter((t) => now - t < 60_000);
+    if (this.rpcTimes.length >= ANON_RPC_PER_MINUTE) return reply({ ok: false, error: 'muitas requisições; tente em instantes' });
+    this.rpcTimes.push(now);
+    const net = this.deps.net?.();
+    if (!net) return reply({ ok: false, error: 'rede indisponível' });
+    const op = String(j.op ?? '');
+    Promise.resolve()
+      .then(() => net.handle(op, (j.args ?? {}) as Record<string, unknown>))
+      .then(
+        (result) => reply({ ok: true, result }),
+        (e) => {
+          const known = e instanceof NetError || e instanceof RecError;
+          if (!known) log.error(`rpc anônima ${op}: ${(e as Error).stack}`);
+          reply({ ok: false, error: known ? (e as Error).message : 'erro interno' });
+        },
+      );
   }
 
   private onAuthed(j: Record<string, unknown>) {

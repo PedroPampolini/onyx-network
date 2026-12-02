@@ -2,7 +2,7 @@
   "name": "onyx-supernode",
   "version": "0.1.0",
   "private": true,
-  "description": "Supernó opcional do Onyx: cartório de @username, log de transparência e busca, acessível só por .onion",
+  "description": "Supernó do Onyx: rede de supernós (Kademlia, registros assinados), mailbox, backup cifrado e cartório; acessível só por .onion",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
@@ -14,7 +14,10 @@
     "dev": "node --disable-warning=ExperimentalWarning --import tsx --watch src/main.ts",
     "test": "node --disable-warning=ExperimentalWarning --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "vectors": "node --import tsx scripts/gen-vectors.ts"
+    "vectors": "node --import tsx scripts/gen-vectors.ts",
+    "cluster": "node --disable-warning=ExperimentalWarning --import tsx scripts/cluster.ts",
+    "painel": "node --disable-warning=ExperimentalWarning --import tsx scripts/panel.ts",
+    "observador": "node --disable-warning=ExperimentalWarning --import tsx scripts/observer.ts"
   },
   "dependencies": {
     "ws": "^8.23.0"

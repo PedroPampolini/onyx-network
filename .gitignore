@@ -5,3 +5,7 @@ data/
 tor-bin/
 .env
 *.log
+# Cluster local de teste (npm run cluster): bancos, chaves e .onion de cada instância
+/cluster/
+# Cache do observador da rede (npm run observador)
+/observer/

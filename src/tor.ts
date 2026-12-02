@@ -22,6 +22,8 @@ export async function startTor(opts: {
   dataDir: string;
   localPort: number;
   hostnameFile: string | null;
+  /** Porta SOCKS para conexões de saída (outros supernós). 0 = sem SOCKS. */
+  socksPort: number;
 }): Promise<TorHandle> {
   if (opts.mode === 'external') {
     if (!opts.hostnameFile) throw new Error('TOR_MODE=external exige TOR_HOSTNAME_FILE');
@@ -42,10 +44,10 @@ export async function startTor(opts: {
   const torrc = [
     '# Gerado pelo supernó Onyx — não editar (é sobrescrito a cada início).',
     `DataDirectory ${q(join(torDir, 'data'))}`,
-    // Sem SOCKS por enquanto: o supernó só recebe conexões. (Evita conflito com o Tor Browser.)
-    'SocksPort 0',
-    `HiddenServiceDir ${q(hsDir)}`,
-    `HiddenServicePort 80 127.0.0.1:${opts.localPort}`,
+    // SOCKS só em 127.0.0.1, numa porta própria: o supernó conecta nos outros supernós por aqui.
+    opts.socksPort ? `SocksPort 127.0.0.1:${opts.socksPort}` : 'SocksPort 0',
+    // localPort 0 = só cliente (observador): sem Onion Service.
+    ...(opts.localPort ? [`HiddenServiceDir ${q(hsDir)}`, `HiddenServicePort 80 127.0.0.1:${opts.localPort}`] : []),
     ...(existsSync(join(geoip, 'geoip')) ? [`GeoIPFile ${q(join(geoip, 'geoip'))}`, `GeoIPv6File ${q(join(geoip, 'geoip6'))}`] : []),
     // Tor encerra sozinho se o processo do supernó morrer (evita tor.exe órfão).
     `__OwningControllerProcess ${process.pid}`,
@@ -84,7 +86,7 @@ export async function startTor(opts: {
     if (code !== 0 && code !== null) log.error(`tor encerrou com código ${code}`);
   });
 
-  const onion = await waitForHostname(join(hsDir, 'hostname'), 60_000);
+  const onion = opts.localPort ? await waitForHostname(join(hsDir, 'hostname'), 60_000) : '';
   return { onion, ready, stop: () => child.kill() };
 }
 

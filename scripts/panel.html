@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cluster de supernós</title>
+<style>
+  :root {
+    --bg: #0d0f12; --panel: #15181d; --panel2: #1b1f26; --line: #2a2f38; --text: #e6e8eb; --dim: #8b93a1;
+    --accent: #8ab4ff; --ok: #5cc98b; --warn: #e5b45a; --bad: #ef6b6b; --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, 'Segoe UI', sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; font-weight: 600; }
+  header .grp { display: flex; gap: 6px; align-items: center; padding-left: 10px; border-left: 1px solid var(--line); }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  button.danger:hover { border-color: var(--bad); color: var(--bad); }
+  input[type=number] { width: 56px; }
+  .wrap { display: grid; grid-template-columns: 220px 1fr; min-height: calc(100vh - 54px); }
+  nav { border-right: 1px solid var(--line); padding: 10px; background: var(--panel); }
+  nav .item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 6px; cursor: pointer; }
+  nav .item:hover { background: var(--panel2); } nav .item.sel { background: var(--panel2); outline: 1px solid var(--line); }
+  nav .sub { color: var(--dim); font-size: 12px; margin-left: auto; font-family: var(--mono); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  main { padding: 16px; min-width: 0; }
+  .cards { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  .chip b { font-weight: 600; } .chip span { color: var(--dim); font-size: 12px; margin-right: 6px; }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; }
+  @media (max-width: 1100px) { .grid2 { grid-template-columns: 1fr; } .wrap { grid-template-columns: 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--line); } }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-width: 0; }
+  .box h3 { margin: 0 0 8px; font-size: 13px; color: var(--dim); font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .box h3 .r { margin-left: auto; display: flex; gap: 6px; }
+  pre { margin: 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
+  .log { height: 60vh; overflow: auto; background: #0a0c0f; border-radius: 6px; padding: 8px; }
+  .out { min-height: 120px; max-height: 50vh; overflow: auto; background: #0a0c0f; border-radius: 6px; padding: 8px; margin-top: 8px; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .quick button { font-size: 12px; padding: 3px 8px; }
+  .cmdrow { display: flex; gap: 6px; } .cmdrow input { flex: 1; font-family: var(--mono); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--dim); font-weight: 500; } td.mono { font-family: var(--mono); font-size: 12px; }
+  .tag { padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
+  .tag.ok { color: var(--ok); } .tag.warn { color: var(--warn); } .tag.bad { color: var(--bad); }
+  svg text { fill: var(--text); font: 12px system-ui; } .legend { color: var(--dim); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+  .legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+  .hl-warn { color: var(--warn); } .hl-bad { color: var(--bad); } .hl-ok { color: var(--ok); } .hl-dim { color: var(--dim); }
+  .tablewrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Onyx · cluster de supernós</h1>
+  <div class="grp"><input id="n" type="number" value="6" min="1" max="20"><label><input id="direct" type="checkbox"> sem Tor</label><button onclick="act({action:'up', n: +el('n').value, direct: el('direct').checked})">Subir</button></div>
+  <div class="grp">entrar via <select id="via"></select>
+    <button onclick="act({action:'add', via: el('via').value})">+ Adicionar supernó</button>
+    <button onclick="act({action:'add', via: el('via').value, fake: true})">Join falso</button>
+    <button onclick="act({action:'add', via: el('via').value, flood: +el('flood').value})">Flood</button><input id="flood" type="number" value="20" min="2" max="100">
+  </div>
+  <div class="grp"><button class="danger" onclick="act({action:'down'})">Derrubar todos</button>
+    <button class="danger" onclick="if(confirm('Resetar o cluster?\n\nPara TODOS os supernós e apaga a pasta cluster/ inteira (bancos, chaves, .onion, logs). Não dá para desfazer.')) act({action:'reset'})">Resetar cluster</button></div>
+</header>
+<div class="wrap">
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+<script>
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let data = { nodes: [], actions: [] };
+let sel = 'overview';
+let es = null;
+let lastOut = '';
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  return r.json();
+}
+async function act(body) {
+  const r = await api('/api/action', body);
+  lastOut = r.text;
+  if (body.action === 'reset' || (body.action === 'remove' && body.name === sel)) { select('overview'); }
+  if (sel === 'overview') renderMain(); else showOut(r.text);
+  refresh();
+}
+function nodeState(n) {
+  if (!n.running) return 'off';
+  if (!n.status) return 'warn';
+  if (!n.status.joined) return 'warn';
+  return n.status.peers.falhando ? 'warn' : 'ok';
+}
+async function refresh() {
+  try { data = await api('/api/nodes'); } catch { return; }
+  const via = el('via'), cur = via.value;
+  via.innerHTML = data.nodes.filter((n) => n.running).map((n) => `<option>${n.name}</option>`).join('');
+  if (cur) via.value = cur;
+  renderNav();
+  if (sel === 'overview') renderMain(); else if (sel !== 'dbgeral') renderNodeStatic();
+}
+function renderNav() {
+  el('nav').innerHTML = `<div class="item ${sel === 'overview' ? 'sel' : ''}" onclick="select('overview')">Visão geral</div>` +
+    `<div class="item ${sel === 'dbgeral' ? 'sel' : ''}" onclick="select('dbgeral')">Banco geral</div>` +
+    `<div style="height:1px;background:var(--line);margin:6px 0"></div>` +
+    data.nodes.map((n) => {
+      const s = nodeState(n);
+      const sub = n.status ? `${n.status.peers.ativo}·${n.status.records.n}` : n.running ? '…' : 'parado';
+      return `<div class="item ${sel === n.name ? 'sel' : ''}" onclick="select('${n.name}')"><span class="dot ${s === 'off' ? '' : s}"></span>${n.name}<span class="sub" title="ativos·registros">${sub}</span></div>`;
+    }).join('');
+}
+function select(s) {
+  sel = s;
+  if (es) { es.close(); es = null; }
+  renderNav();
+  if (s === 'overview') return renderMain();
+  if (s === 'dbgeral') return renderDbGeral();
+  renderNodeShell();
+  renderNodeStatic();
+  loadTables();
+  es = new EventSource(`/api/logs/${s}`);
+  es.onmessage = (ev) => appendLog(JSON.parse(ev.data));
+}
+
+// ---------------------------------------------------------- visão geral
+function pairState(a, b) {
+  const p = a.peers.find((x) => x.name === b.name);
+  return p ? p.state : null;
+}
+function graph() {
+  const ns = data.nodes; const W = 560, H = 420, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 50;
+  const pos = {}; ns.forEach((n, i) => { const t = (i / Math.max(1, ns.length)) * 2 * Math.PI - Math.PI / 2; pos[n.name] = [cx + R * Math.cos(t), cy + R * Math.sin(t)]; });
+  let lines = '';
+  for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
+    const a = ns[i], b = ns[j]; const sa = pairState(a, b), sb = pairState(b, a);
+    if (!sa && !sb) continue;
+    let color = 'var(--ok)', dash = '', w = 1.6;
+    if (sa === 'quarentena' || sb === 'quarentena') { color = 'var(--warn)'; dash = '6 4'; }
+    else if (sa === 'falhando' || sb === 'falhando') color = 'var(--bad)';
+    else if (!sa || !sb) { color = 'var(--dim)'; dash = '2 4'; w = 1.2; }
+    const [x1, y1] = pos[a.name], [x2, y2] = pos[b.name];
+    lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash}" opacity=".85"/>`;
+  }
+  const dots = ns.map((n) => {
+    const [x, y] = pos[n.name]; const s = nodeState(n);
+    const fill = s === 'ok' ? 'var(--accent)' : s === 'warn' ? 'var(--warn)' : '#444';
+    return `<g style="cursor:pointer" onclick="select('${n.name}')"><circle cx="${x}" cy="${y}" r="20" fill="${fill}" stroke="#0d0f12" stroke-width="3"/><text x="${x}" y="${y + 4}" text-anchor="middle" style="fill:#0d0f12;font-weight:700">${n.name}</text></g>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:440px">${lines}${dots}</svg>
+    <div class="legend"><span><i style="border-color:var(--ok)"></i>os dois se conhecem</span><span><i style="border-color:var(--warn);border-top-style:dashed"></i>em quarentena</span><span><i style="border-color:var(--dim);border-top-style:dotted"></i>só um lado conhece</span><span><i style="border-color:var(--bad)"></i>falhando</span></div>`;
+}
+function renderMain() {
+  if (sel !== 'overview') return;
+  const rows = data.nodes.map((n) => {
+    const s = n.status;
+    const st = !n.running ? '<span class="tag">parado</span>' : !s ? '<span class="tag warn">iniciando</span>' : s.joined ? `<span class="tag ok">${s.joinedVia ? 'entrou via ' + esc(s.joinedVia) : 'primeiro'}</span>` : '<span class="tag warn">entrando…</span>';
+    return `<tr onclick="select('${n.name}')" style="cursor:pointer"><td><b>${n.name}</b></td><td>${st}</td><td>${s ? s.peers.ativo : '-'}</td><td>${s ? s.peers.quarentena : '-'}</td><td>${s ? s.peers.falhando : '-'}</td><td>${s ? s.records.n : '-'}</td><td>${s ? s.conns.anon : '-'}</td><td class="mono">${esc(n.addr ?? '-')}</td></tr>`;
+  }).join('');
+  el('main').innerHTML = `
+    <div class="grid2">
+      <div class="box"><h3>Quem conhece quem</h3>${data.nodes.length ? graph() : '<p class="hl-dim">Nenhum supernó. Use "Subir" para começar (6 pelo Tor leva ~2 min para ficarem alcançáveis).</p>'}</div>
+      <div class="box"><h3>Mensagens</h3><pre class="out" style="margin:0">${esc((lastOut ? lastOut + '\n\n' : '') + data.actions.slice().reverse().join('\n'))}</pre></div>
+    </div>
+    <div class="box" style="margin-top:12px"><h3>Supernós</h3><div class="tablewrap"><table><tr><th>nome</th><th>estado</th><th>ativos</th><th>quarentena</th><th>falhando</th><th>registros</th><th>sessões anônimas</th><th>endereço</th></tr>${rows}</table></div></div>`;
+}
+
+// ---------------------------------------------------------- um supernó
+function renderNodeShell() {
+  el('main').innerHTML = `
+    <div class="cards" id="chips"></div>
+    <div class="grid2">
+      <div class="box"><h3>Log ao vivo <span class="r"><input id="filter" placeholder="filtrar" oninput="refilter()" style="width:160px"><label><input type="checkbox" id="follow" checked> seguir</label></span></h3><pre class="log" id="log"></pre></div>
+      <div class="box"><h3>Comando</h3>
+        <div class="cmdrow"><input id="cmd" placeholder="ex.: peers, registros, posts <autor>, responsavel log:<autor>" onkeydown="if(event.key==='Enter')run()"><button onclick="run()">Enviar</button></div>
+        <div class="quick">${['peers', 'conectados', 'registros', 'joins', 'stats', 'teste-autores', 'teste-publicar 50', 'replicar', 'pingar', 'ajuda'].map((c) => `<button onclick="run('${c}')">${c}</button>`).join('')}</div>
+        <div class="cmdrow" style="margin-top:10px">
+          <span class="hl-dim" style="align-self:center">autor</span><input id="pa" type="number" value="1" min="1" max="50" style="width:56px">
+          <input id="pt" placeholder="texto do post (publicado na rede por este supernó, assinado pelo autor de teste)" onkeydown="if(event.key==='Enter')postNow()">
+          <button onclick="postNow()">Publicar</button>
+        </div>
+        <div class="cmdrow" style="margin-top:6px">
+          <span class="hl-dim" style="align-self:center">ler log</span>
+          <input id="la" placeholder="autor: nº de teste, prefixo ou chave completa — lê pela rede: cabeça → prev → prev…" onkeydown="if(event.key==='Enter')run('ler ' + this.value.trim())">
+          <button onclick="run('ler ' + el('la').value.trim())">Ler</button>
+        </div>
+        <div class="cmdrow" style="margin-top:6px">
+          <span class="hl-dim" style="align-self:center">apagar post nº</span><input id="ds" type="number" value="1" min="1" style="width:64px">
+          <span class="hl-dim" style="align-self:center">do autor</span><input id="da" type="number" value="1" min="1" max="50" style="width:56px">
+          <button class="danger" onclick="run('teste-apagar ' + el('da').value + ' ' + el('ds').value)">Apagar</button>
+        </div>
+        <pre class="out" id="out"></pre>
+      </div>
+    </div>
+    <div class="box" style="margin-top:12px"><h3>Tabela de rotas</h3><div class="tablewrap" id="peers"></div></div>
+    <div class="box" style="margin-top:12px"><h3>Banco de dados <span class="hl-dim" style="font-weight:400">— lido do arquivo, só leitura (funciona com o supernó parado)</span></h3>
+      <div class="cmdrow" style="flex-wrap:wrap">
+        <select id="dbtable" onchange="dbState.offset=0;loadRows()"></select>
+        <input id="dbfilter" placeholder="filtrar (qualquer coluna)" onkeydown="if(event.key==='Enter'){dbState.offset=0;loadRows()}">
+        <button onclick="dbState.offset=0;loadRows()">Buscar</button>
+        <button onclick="loadTables()">Atualizar</button>
+        <button onclick="dbState.offset=Math.max(0,dbState.offset-50);loadRows()">‹</button>
+        <span id="dbpage" class="hl-dim" style="align-self:center"></span>
+        <button onclick="dbState.offset+=50;loadRows()">›</button>
+      </div>
+      <div class="tablewrap" id="dbrows" style="margin-top:8px"></div>
+      <pre class="out" id="dbdetail">Clique numa linha para ver tudo.</pre>
+    </div>`;
+}
+
+// ---------------------------------------------------------- banco de um supernó
+const dbState = { offset: 0, rows: [] };
+async function loadTables() {
+  const r = await api(`/api/db/${sel}`);
+  const s = el('dbtable'); if (!s) return;
+  if (r.error) { el('dbrows').innerHTML = `<p class="hl-dim">${esc(r.error)}</p>`; return; }
+  const cur = s.value;
+  s.innerHTML = r.tables.map((t) => `<option value="${t.name}">${t.name} (${t.rows})</option>`).join('');
+  s.value = cur && r.tables.some((t) => t.name === cur) ? cur : (r.tables.find((t) => t.name === 'dht_records') ? 'dht_records' : r.tables[0]?.name);
+  loadRows();
+}
+async function loadRows() {
+  const table = el('dbtable').value; if (!table) return;
+  const q = new URLSearchParams({ table, offset: dbState.offset, filter: el('dbfilter').value });
+  const r = await api(`/api/db/${sel}?${q}`);
+  if (r.error) { el('dbrows').innerHTML = `<p class="hl-bad">${esc(r.error)}</p>`; return; }
+  dbState.rows = r.rows;
+  el('dbpage').textContent = r.total ? `${r.offset + 1}–${Math.min(r.offset + r.rows.length, r.total)} de ${r.total}` : '0 linhas';
+  const cell = (v) => { const s = v === null ? 'null' : String(v); return `<td class="mono" title="${esc(s)}">${esc(s.length > 48 ? s.slice(0, 48) + '…' : s)}</td>`; };
+  el('dbrows').innerHTML = r.rows.length
+    ? `<table><tr>${r.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>` + r.rows.map((row, i) => `<tr style="cursor:pointer" onclick="detail(${i})">${r.cols.map((c) => cell(row[c])).join('')}</tr>`).join('') + '</table>'
+    : '<p class="hl-dim">(nenhuma linha)</p>';
+}
+function detail(i) {
+  const row = { ...dbState.rows[i] };
+  for (const k of Object.keys(row)) { if (typeof row[k] === 'string' && /^[{[]/.test(row[k])) { try { row[k] = JSON.parse(row[k]); } catch {} } }
+  el('dbdetail').textContent = JSON.stringify(row, null, 2);
+}
+
+// ---------------------------------------------------------- banco geral
+let dbgFilter = '';
+async function renderDbGeral() {
+  el('main').innerHTML = `<div class="box"><h3>Banco geral <span class="hl-dim" style="font-weight:400">— todos os supernós juntos (lido dos arquivos)</span>
+      <span class="r"><input id="dbg" placeholder="autor (prefixo)" value="${esc(dbgFilter)}" onkeydown="if(event.key==='Enter'){dbgFilter=this.value;renderDbGeral()}"><button onclick="dbgFilter=el('dbg').value;renderDbGeral()">Atualizar</button></span></h3>
+    <div id="dbgbody" class="hl-dim">carregando…</div></div>`;
+  const r = await api(`/api/dbgeral?filter=${encodeURIComponent(dbgFilter)}`);
+  if (r.error) { el('dbgbody').innerHTML = esc(r.error); return; }
+  const chips = r.nodes.map((n) => `<div class="chip"><span class="dot ${n.running ? 'ok' : ''}" style="display:inline-block;margin-right:6px"></span><b>${n.name}</b> <span>${n.records} registros</span></div>`).join('');
+  const badge = (name, h, expected) => {
+    const cls = expected ? (h.handoff ? 'warn' : 'ok') : 'warn';
+    const what = [h.entry ? `${h.entry} posts${h.deleted ? ` (${h.deleted} apag.)` : ''}` : '', h.head !== null ? `cabeça #${h.head}` : '', h.backup ? 'backup' : ''].filter(Boolean).join(' · ');
+    return `<span class="tag ${cls}" title="${expected ? 'responsável' : 'não é responsável (entregando / sobra)'}${h.handoff ? ' — marcado para entregar' : ''}">${name}: ${what}</span>`;
+  };
+  const rows = r.authors.map((a) => {
+    const ok = !a.missing.length && !a.extra.length;
+    const st = ok ? '<span class="tag ok">ok</span>' : [a.missing.length ? `<span class="tag bad">falta em ${a.missing.join(', ')}</span>` : '', a.extra.length ? `<span class="tag warn">sobra em ${a.extra.join(', ')}</span>` : ''].join(' ');
+    const held = Object.entries(a.holders).map(([n, h]) => badge(n, h, a.expected.includes(n))).join(' ');
+    return `<tr><td class="mono" title="${esc(a.author)}">${esc(a.author.slice(0, 12))}…</td><td>${a.kind === 'backup' ? 'backup' : 'posts'}</td><td>${a.expected.join(', ')}</td><td style="white-space:normal">${held}</td><td style="white-space:normal">${st}</td></tr>`;
+  }).join('');
+  el('dbgbody').innerHTML = `<div class="cards" style="margin-top:4px">${chips}</div>
+    <p class="hl-dim" style="margin:4px 0 10px">"Deveria estar em" = os 3 supernós mais próximos da chave do autor, calculado entre os supernós <b>${r.basis}</b>. "Sobra" logo depois de um supernó novo entrar é normal: quem deixou de ser responsável entrega e só apaga depois do prazo (5 min no teste).</p>
+    ${r.authors.length ? `<div class="tablewrap"><table><tr><th>autor</th><th>o quê</th><th>deveria estar em</th><th>onde está</th><th>situação</th></tr>${rows}</table></div>` : '<p class="hl-dim">Nenhum registro. Publique com o comando "teste-publicar 50" em algum supernó.</p>'}`;
+}
+function renderNodeStatic() {
+  const n = data.nodes.find((x) => x.name === sel); if (!n || !el('chips')) return;
+  const s = n.status;
+  const chip = (k, v) => `<div class="chip"><span>${k}</span><b>${esc(v)}</b></div>`;
+  el('chips').innerHTML = `<div class="chip"><b style="font-size:16px">${n.name}</b></div>` +
+    chip('estado', n.running ? (s ? (s.joined ? 'na rede' : 'entrando') : 'iniciando') : 'parado') +
+    (s ? chip('ativos', s.peers.ativo) + chip('quarentena', s.peers.quarentena) + chip('registros', `${s.records.n} (${(s.records.bytes / 1024).toFixed(1)} KB)`) + chip('autores', s.records.authors) + chip('anônimas', s.conns.anon) + chip('uptime', s.uptimeS + ' s') : '') +
+    chip('endereço', n.addr ?? '-') +
+    `<div class="chip">${n.running ? `<button class="danger" onclick="act({action:'stop', name:'${n.name}'})">Derrubar</button>` : `<button onclick="act({action:'start', name:'${n.name}'})">Religar</button>`}
+      <button class="danger" onclick="if(confirm('Apagar ${n.name}?\\n\\nPara o supernó e apaga a pasta dele (banco, chave, .onion, log). Os outros só o esquecem depois do prazo sem resposta (3 min). Não dá para desfazer.')) act({action:'remove', name:'${n.name}'})">Apagar supernó</button></div>`;
+  const cls = (st) => st === 'ativo' ? 'ok' : st === 'quarentena' ? 'warn' : 'bad';
+  el('peers').innerHTML = n.peers.length ? `<table><tr><th>nome</th><th>estado</th><th>último ok</th><th>falhas</th><th>bucket</th><th>origem</th><th>endereço</th></tr>` +
+    n.peers.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td><span class="tag ${cls(p.state)}">${p.state}</span></td><td>${p.lastOkAgoS}s</td><td>${p.fails}</td><td>${p.bucket}</td><td>${esc(p.via)}</td><td class="mono">${esc(p.addr)}</td></tr>`).join('') + '</table>'
+    : '<p class="hl-dim">Ainda não conhece nenhum supernó.</p>';
+}
+let logText = '';
+function colorize(line) {
+  const e = esc(line);
+  if (/ ✖ | ! /.test(line)) return `<span class="hl-bad">${e}</span>`;
+  if (/quarentena|recusad|removido|limite/.test(line)) return `<span class="hl-warn">${e}</span>`;
+  if (/aceito|ativo|pronto|checagem de volta ok|conhecido/.test(line)) return `<span class="hl-ok">${e}</span>`;
+  if (/ tor \d+%/.test(line)) return `<span class="hl-dim">${e}</span>`;
+  return e;
+}
+function appendLog(chunk) { logText += chunk; if (logText.length > 400000) logText = logText.slice(-300000); refilter(); }
+function refilter() {
+  const f = (el('filter')?.value || '').toLowerCase();
+  const lines = logText.split('\n').filter((l) => !f || l.toLowerCase().includes(f));
+  const box = el('log'); if (!box) return;
+  box.innerHTML = lines.slice(-1500).map(colorize).join('\n');
+  if (el('follow').checked) box.scrollTop = box.scrollHeight;
+}
+function postNow() {
+  const t = el('pt').value.trim(); if (!t) return;
+  run(`teste-post ${+el('pa').value || 1} ${t}`).then(() => (el('pt').value = ''));
+}
+function showOut(t) { const o = el('out'); if (o) o.textContent = t; }
+async function run(line) {
+  const c = line ?? el('cmd').value; if (!c) return;
+  showOut(`> ${c}\n…`);
+  const r = await api(`/api/cmd/${sel}`, { line: c });
+  showOut(`> ${c}\n${r.text}`);
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
