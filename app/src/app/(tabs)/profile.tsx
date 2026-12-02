@@ -23,6 +23,7 @@ import {
 import { contactsStore } from '../../features/contacts/useContacts';
 import { identityStore, useIdentity } from '../../features/identity/identityStore';
 import { nodeStore } from '../../features/node/nodeStore';
+import { followsStore, useFollows } from '../../features/follows/follows';
 import { useMyProfile, usePhoto } from '../../features/profile/profileStore';
 
 const THEME_OPTIONS: { key: ThemePreference; label: string; icon: IconName }[] = [
@@ -39,6 +40,7 @@ export default function ProfileScreen() {
   const [nameDraft, setNameDraft] = useState('');
   const { profile, tag } = useMyProfile();
   const photo = usePhoto(profile?.photo);
+  const follows = useFollows();
 
   const confirmWipe = () =>
     Alert.alert(
@@ -51,6 +53,7 @@ export default function ProfileScreen() {
           style: 'destructive',
           onPress: async () => {
             await contactsStore.clear(); // apaga contatos E histórico
+            await followsStore.clear();
             nodeStore.resetHistory();
             await identityStore.wipe();
           },
@@ -150,6 +153,8 @@ export default function ProfileScreen() {
       </Card>
 
       <Card style={{ gap: 0, paddingVertical: space[1] }}>
+        <NavRow href="/following" icon="user" label={`Seguindo · ${follows.length}`} />
+        <Divider />
         <NavRow href="/mailbox" icon="mailbox" label="Mailbox de amigos" />
         <Divider />
         <NavRow href="/contacts/blocked" icon="lock" label="Contatos bloqueados" />
@@ -164,7 +169,7 @@ export default function ProfileScreen() {
   );
 }
 
-function NavRow({ href, icon, label }: { href: '/lab' | '/design-system' | '/contacts/blocked' | '/mailbox'; icon: IconName; label: string }) {
+function NavRow({ href, icon, label }: { href: '/lab' | '/design-system' | '/contacts/blocked' | '/mailbox' | '/following'; icon: IconName; label: string }) {
   const { color } = useTheme();
   return (
     <Link href={href} asChild>

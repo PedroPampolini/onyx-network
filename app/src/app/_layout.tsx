@@ -70,6 +70,7 @@ function RootStack() {
         <Stack.Screen name="card" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="profile-edit" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="u/[author]" />
+        <Stack.Screen name="following" />
         <Stack.Screen name="lab" />
         <Stack.Screen name="design-system" />
       </Stack.Protected>

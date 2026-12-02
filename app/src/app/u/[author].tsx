@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { fingerprint } from '../../../modules/onyx-tor';
 import { Avatar, Button, Card, IconButton, Screen, Text, space } from '../../design-system';
 import { contactsStore, useContacts } from '../../features/contacts/useContacts';
+import { followsStore, useIsFollowing } from '../../features/follows/follows';
 import { useIdentity } from '../../features/identity/identityStore';
 import { fetchCard, fetchProfile, usePhoto, type OtherProfile } from '../../features/profile/profileStore';
 
@@ -22,6 +23,7 @@ export default function PublicProfileScreen() {
   const photo = usePhoto(p?.photo);
   const existing = contacts.find((c) => c.root === author);
   const isMe = author === identity.root;
+  const following = useIsFollowing(author);
 
   const load = useCallback(
     (force = false) => {
@@ -101,6 +103,27 @@ export default function PublicProfileScreen() {
                 code dela) antes de conversar.
               </Text>
             </Card>
+          ) : null}
+
+          {!isMe ? (
+            <Button
+              label={following ? 'Seguindo' : 'Seguir'}
+              icon={following ? 'check' : 'plus'}
+              variant={following ? 'secondary' : 'primary'}
+              onPress={async () => {
+                try {
+                  if (following) await followsStore.unfollow(author);
+                  else await followsStore.follow(author, p);
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : String(e));
+                }
+              }}
+            />
+          ) : null}
+          {!isMe && !following ? (
+            <Text variant="micro" tone="muted">
+              Seguir é só neste aparelho: ninguém (nem os supernós) fica sabendo quem você segue.
+            </Text>
           ) : null}
 
           {isMe ? (

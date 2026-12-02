@@ -93,7 +93,15 @@ Precisa do APK com a 5a.
   - `npm run cluster -- sn2 teste-perfil 1 pedro Pedro Teste`, depois `sn5 nomes pedro`;
   - no Banco geral, as linhas de perfil/nome aparecem nos responsáveis.
 
-## 5. Só no PC (quando quiser)
+## 5. Seguir (5b)
+- [ ] Em B, busque A → abra o perfil → **Seguir**. O botão vira "Seguindo".
+- [ ] Aba Perfil → **Seguindo · 1** → A aparece com foto e `nome#tag`. Tocar abre o perfil.
+- [ ] Na busca, A aparece com "· seguindo".
+- [ ] Segure o dedo em A na lista Seguindo → **Deixar de seguir**. Siga de novo.
+- [ ] **Restaurar a frase em B:** a lista Seguindo volta (diagnóstico: `backup: voltou a seguir 1 perfil(is)`).
+- [ ] A não fica sabendo que B o segue: nada muda em A.
+
+## 6. Só no PC (quando quiser)
 - [ ] Rede de supernós pelo Tor com 6 + 1: [fase-5.md → 7. Roteiros de teste → 5.0](fase-5.md#50--rede-de-supernós-pc-tor-real).
 - [ ] Painel: Banco geral, banco por supernó, apagar supernó, resetar cluster, publicar post, apagar post, "ler log".
 - [ ] Observador (5.0c): com o cluster no ar, `npm run observador -- --cluster` → http://localhost:7100.

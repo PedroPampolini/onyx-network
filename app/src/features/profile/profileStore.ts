@@ -2,6 +2,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { OnyxTor, type PublicProfile } from '../../../modules/onyx-tor';
+import { followsStore } from '../follows/follows';
 import { nodeStore } from '../node/nodeStore';
 
 /**
@@ -125,7 +126,10 @@ export async function fetchProfile(author: string, force = false): Promise<Other
   try {
     const p = await OnyxTor.getProfile(author);
     profiles.set(author, { p, at: Date.now() });
-    if (p) Storage.setItemSync(`onyx.profile.${author}`, JSON.stringify(p));
+    if (p) {
+      Storage.setItemSync(`onyx.profile.${author}`, JSON.stringify(p));
+      followsStore.refreshSnapshot(author, p).catch(() => {});
+    }
     return p;
   } catch (e) {
     const old = c?.p ?? diskProfile(author);

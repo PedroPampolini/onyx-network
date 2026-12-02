@@ -10,7 +10,7 @@ daqui.
 | 5.0b | Backup de contatos nos K supernós mais próximos (sai do supernó fixo) | 🛠️ implementada, aguardando APK e teste nos celulares |
 | 5.0c | Observador da rede (painel só leitura para produção, por amostragem) | 🛠️ implementada (testada no cluster local) |
 | 5a | Perfil público + nome `pedro#123456` (sem cartório) + busca por nome; remove o cartório da Fase 3 | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0021](decisions/0021-nome-tag-sem-cartorio.md) |
-| 5b | Seguir (lista local, separada dos contatos do chat) | 📋 planejada |
+| 5b | Seguir (lista local, separada dos contatos do chat) | 🛠️ implementada, aguardando APK e teste nos celulares |
 | 5c | Posts de texto + feed cronológico + apagar post | 📋 planejada |
 | 5d | Interações (respostas e curtidas) | 📋 planejada |
 | 5e | Moderação local (bloquear, silenciar, política do operador) | 📋 planejada |
@@ -237,7 +237,8 @@ Cada registro fica nos **K = 3 supernós mais próximos** da chave (distância X
   - prefixo (`ped`) fica fora da V1, porque o DHT só faz busca exata.
 - `pedro#123456` vai direto ao resultado certo.
 - **Ordem dos resultados:**
-  1. quem já é contato ou é seguido por quem você segue (calculado no celular);
+  1. quem já é contato ou quem você segue ("seguido por quem você segue" não dá: as listas de quem os outros
+     seguem não são públicas);
   2. depois, os perfis atualizados mais recentemente.
 - **Ao trocar de nome**, o celular publica a saída do índice antigo (registro assinado) e a entrada no novo.
 - **Antispam:** cada entrada no índice exige a prova da tag (cara de gerar), com limite de 1.000 por nome em cada
@@ -267,9 +268,18 @@ Cada registro fica nos **K = 3 supernós mais próximos** da chave (distância X
   como hoje.
 
 ### 5b — Seguir
-- "Seguir" é uma lista **local** (tabela própria no SQLite cifrado), separada dos contatos do chat.
-- Ninguém publica quem segue. Não há contagem de seguidores na V1, porque ela exigiria publicar o grafo social.
-- Para cada autor seguido, o app guarda: raiz, maior `seq` visto, hash do head e os K em cache.
+- "Seguir" é uma lista **local** (tabela `follows` no SQLite cifrado, migração v5), separada dos contatos do chat.
+  Seguir não dá acesso ao endereço nem abre conversa.
+- Ninguém publica quem segue. Não há contagem de seguidores, porque ela exigiria publicar o grafo social.
+- **Para cada autor seguido:** raiz, um retrato do perfil (nome, tag, nome de exibição, foto, para mostrar offline)
+  e o cursor do feed (`last_seq`, `last_hash`, usado na 5c).
+- **Entrou:**
+  - botão Seguir/Seguindo no perfil público;
+  - tela "Seguindo" (atalho na aba Perfil; segurar o dedo num item deixa de seguir);
+  - "· seguindo" e prioridade nos resultados da busca;
+  - ler um perfil atualiza o retrato.
+- **Backup:** a lista de quem você segue entra no backup cifrado de contatos (campo opcional `follows`) e volta ao
+  restaurar a frase.
 
 ### 5c — Posts e feed
 - Postar:

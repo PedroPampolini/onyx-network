@@ -50,6 +50,19 @@ const MIGRATIONS: string[] = [
      card TEXT,
      fetched_at INTEGER NOT NULL
    );`,
+  // v5 — quem eu sigo (Fase 5b). Lista LOCAL: nunca é publicada (ninguém sabe quem segue quem).
+  // last_seq/last_hash: até onde o feed já leu o log do autor (Fase 5c).
+  `CREATE TABLE follows (
+     root TEXT PRIMARY KEY NOT NULL,
+     name TEXT NOT NULL,
+     tag TEXT NOT NULL,
+     display TEXT NOT NULL DEFAULT '',
+     photo TEXT NOT NULL DEFAULT '',
+     followed_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL,
+     last_seq INTEGER NOT NULL DEFAULT 0,
+     last_hash TEXT NOT NULL DEFAULT ''
+   );`,
 ];
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;

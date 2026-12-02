@@ -1,4 +1,5 @@
 import { OnyxTor } from '../../../modules/onyx-tor';
+import { followsStore, type Follow } from '../follows/follows';
 import { nodeStore } from '../node/nodeStore';
 import { rpc, supernode } from '../supernode/supernode';
 import { contactsStore, type Contact } from './useContacts';
@@ -6,7 +7,7 @@ import { contactsStore, type Contact } from './useContacts';
 /**
  * Contatos que sobrevivem à troca de aparelho (ADR 0019), via supernó:
  *
- *  - BACKUP: a lista de contatos vai cifrada com chave derivada da frase (o supernó não lê).
+ *  - BACKUP: a lista de contatos (e de quem eu sigo, Fase 5b) vai cifrada com chave derivada da frase (o supernó não lê).
  *    Ao restaurar a frase, os contatos voltam. Regra de segurança: nada é enviado antes de ler o
  *    backup que já existe; senão um aparelho recém-restaurado (lista vazia) apagaria o backup.
  *  - CARTÃO NOVO: contato inalcançável → pede ao supernó o cartão mais recente dele (o supernó
@@ -14,7 +15,9 @@ import { contactsStore, type Contact } from './useContacts';
  */
 
 type BackupContact = Pick<Contact, 'root' | 'name' | 'onion' | 'device' | 'card' | 'status' | 'username'>;
-type Snapshot = { v: 1; ts: number; contacts: BackupContact[] };
+type BackupFollow = Pick<Follow, 'root' | 'name' | 'tag' | 'display' | 'photo' | 'followedAt'>;
+/** `follows` (Fase 5b) é opcional: backups antigos não têm. */
+type Snapshot = { v: 1; ts: number; contacts: BackupContact[]; follows?: BackupFollow[] };
 
 const UPLOAD_DELAY_MS = 10_000;
 const CARD_RETRY_MS = 10 * 60 * 1000;
@@ -90,6 +93,8 @@ function restoreOnce(): Promise<boolean> {
         const snap = JSON.parse(plain) as Snapshot;
         const n = await contactsStore.importBackup(Array.isArray(snap.contacts) ? snap.contacts : []);
         if (n) nodeStore.log(`backup: ${n} contato(s) restaurado(s) de ${b.where}`);
+        const nf = await followsStore.importBackup(Array.isArray(snap.follows) ? snap.follows : []);
+        if (nf) nodeStore.log(`backup: voltou a seguir ${nf} perfil(is)`);
       }
       // Só dá por lido quando os dois lados responderam (ou não há rede neste APK): senão tenta de novo depois.
       restored = read.old && (read.net || !hasNet());
@@ -111,11 +116,15 @@ async function upload() {
   await contactsStore.ensureLoaded();
   // Nunca grava sem antes ler o que já existe. Se um lado ainda não foi lido, ele fica de fora desta vez.
   if (!(await restoreOnce()) && !read.net && !read.old) return;
+  await followsStore.ensureLoaded();
   const contacts = currentContacts();
-  const key = snapshotKey(contacts);
+  const follows: BackupFollow[] = followsStore
+    .getSnapshot()
+    .map(({ root, name, tag, display, photo, followedAt }) => ({ root, name, tag, display, photo, followedAt }));
+  const key = snapshotKey(contacts) + JSON.stringify([...follows].sort((a, b) => (a.root < b.root ? -1 : 1)));
   if (key === lastUploaded) return;
   const ts = Date.now();
-  const snap: Snapshot = { v: 1, ts, contacts };
+  const snap: Snapshot = { v: 1, ts, contacts, follows };
   const blob = await OnyxTor.sealBackup(JSON.stringify(snap));
   let ok = true;
   if (read.net) {
@@ -179,6 +188,7 @@ function start() {
     if (st.status === 'ready') scheduleUpload(2_000); // lê (restaura) e depois grava se mudou
   });
   contactsStore.subscribe(() => scheduleUpload());
+  followsStore.subscribe(() => scheduleUpload());
   OnyxTor.addListener('onQueued', (q) => {
     refreshCard(q.root).catch(() => {});
   });

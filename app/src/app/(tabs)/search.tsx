@@ -4,6 +4,7 @@ import { Pressable, TextInput, View } from 'react-native';
 
 import { Avatar, Button, Card, IconButton, Pill, Screen, ScreenHeader, Text, radius, space, typeScale, useTheme } from '../../design-system';
 import { useContacts } from '../../features/contacts/useContacts';
+import { useFollows } from '../../features/follows/follows';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
 import { fetchProfile, nameProblem, normalizeName, searchNames, usePhoto, type Hit, type OtherProfile } from '../../features/profile/profileStore';
 
@@ -14,6 +15,7 @@ import { fetchProfile, nameProblem, normalizeName, searchNames, usePhoto, type H
 export default function SearchScreen() {
   const { color } = useTheme();
   const contacts = useContacts();
+  const follows = useFollows();
   const node = useOnyxNode();
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,7 +52,9 @@ export default function SearchScreen() {
 
   // Mesmo nome#tag em contas diferentes: avisa (o app não escolhe uma em silêncio).
   const shown = (hits ?? []).filter((h) => !tag || h.tag.startsWith(tag));
-  const ordered = [...shown].sort((a, b) => Number(!!contacts.find((c) => c.root === b.author)) - Number(!!contacts.find((c) => c.root === a.author)));
+  // Primeiro quem é contato ou é seguido (a lista de quem os outros seguem não é pública, então não dá para usar "seguido por quem você segue").
+  const known = (root: string) => Number(!!contacts.find((c) => c.root === root)) + Number(follows.some((f) => f.root === root));
+  const ordered = [...shown].sort((a, b) => known(b.author) - known(a.author));
   const dupTags = new Set(shown.map((h) => h.tag).filter((t, i, a) => a.indexOf(t) !== i));
 
   return (
@@ -152,7 +156,7 @@ export default function SearchScreen() {
             Na rede · {ordered.length}
           </Text>
           {ordered.map((h) => (
-            <HitRow key={h.author} hit={h} dup={dupTags.has(h.tag)} isContact={!!contacts.find((c) => c.root === h.author)} />
+            <HitRow key={h.author} hit={h} dup={dupTags.has(h.tag)} isContact={!!contacts.find((c) => c.root === h.author)} isFollowing={follows.some((f) => f.root === h.author)} />
           ))}
         </Card>
       ) : null}
@@ -160,7 +164,7 @@ export default function SearchScreen() {
   );
 }
 
-function HitRow({ hit, dup, isContact }: { hit: Hit; dup: boolean; isContact: boolean }) {
+function HitRow({ hit, dup, isContact, isFollowing }: { hit: Hit; dup: boolean; isContact: boolean; isFollowing: boolean }) {
   const [p, setP] = useState<OtherProfile | null>(null);
   useEffect(() => {
     let alive = true;
@@ -187,6 +191,7 @@ function HitRow({ hit, dup, isContact }: { hit: Hit; dup: boolean; isContact: bo
         <Text variant="caption" tone={dup ? 'danger' : 'muted'}>
           {hit.name}#{hit.tag}
           {isContact ? ' · seu contato' : ''}
+          {isFollowing ? ' · seguindo' : ''}
           {dup ? ' · nome repetido, confira' : ''}
         </Text>
       </View>
