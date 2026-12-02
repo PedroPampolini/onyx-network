@@ -1,6 +1,6 @@
 # 0015 — @username: cartório, log de transparência e cartão com tudo
 
-**Status:** aceita · 2026-11-24 · detalha [0003](0003-identidade-e-usernames.md)
+**Status:** substituída por [0021](0021-nome-tag-sem-cartorio.md) em 2026-12-02 (o cartório foi removido) · era: aceita · 2026-11-24 · detalha [0003](0003-identidade-e-usernames.md)
 
 ## Decisões do proprietário
 - `@username` globalmente único, **imutável**, **sem diferenciar maiúsculas**: tudo vira minúsculo, inclusive

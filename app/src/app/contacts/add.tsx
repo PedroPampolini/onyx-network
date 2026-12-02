@@ -63,7 +63,7 @@ export default function AddContactScreen() {
             <Text variant="heading">{added.name} adicionado</Text>
             {added.username ? (
               <Text variant="label" tone="secondary">
-                @{added.username} · verificado pelo cartório
+                {added.username}
               </Text>
             ) : null}
             <Text variant="caption" tone="secondary">

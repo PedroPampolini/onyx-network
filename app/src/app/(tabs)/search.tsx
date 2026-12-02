@@ -1,49 +1,46 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, TextInput, View } from 'react-native';
 
-import { fingerprint } from '../../../modules/onyx-tor';
 import { Avatar, Button, Card, IconButton, Pill, Screen, ScreenHeader, Text, radius, space, typeScale, useTheme } from '../../design-system';
-import { contactsStore, useContacts } from '../../features/contacts/useContacts';
-import { useIdentity } from '../../features/identity/identityStore';
-import {
-  USERNAME_RE,
-  searchUsername,
-  supernode,
-  useLogAlarm,
-  useSupernodeStatus,
-  type SearchResult,
-} from '../../features/supernode/supernode';
-import { UsernameInput } from '../../features/supernode/UsernameInput';
+import { useContacts } from '../../features/contacts/useContacts';
+import { useOnyxNode } from '../../features/node/useOnyxNode';
+import { fetchProfile, nameProblem, normalizeName, searchNames, usePhoto, type Hit, type OtherProfile } from '../../features/profile/profileStore';
 
-/** Busca por @username no supernó. Se ele estiver offline, o QR code continua funcionando. */
+/**
+ * Busca por nome na rede de supernós (Fase 5a): "pedro" lista todos os pedros (nome exato, sem acento e sem
+ * diferenciar maiúsculas); "pedro#123456" vai direto. Os contatos aparecem primeiro, offline.
+ */
 export default function SearchScreen() {
   const { color } = useTheme();
-  const identity = useIdentity();
   const contacts = useContacts();
-  const sn = useSupernodeStatus();
+  const node = useOnyxNode();
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<SearchResult | null>(null);
+  const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const alarm = useLogAlarm();
 
-  // Busca LOCAL (offline): pedaço do @username ou do nome dos seus contatos, enquanto digita.
+  const [rawName, rawTag] = q.split('#');
+  const name = normalizeName(rawName ?? '');
+  const tag = (rawTag ?? '').replace(/\D/g, '');
+  const problem = name ? nameProblem(name) : null;
+
+  // Busca LOCAL (offline) nos contatos, enquanto digita.
   const local = useMemo(() => {
-    if (!q) return [];
+    if (!name) return [];
     return contacts
       .filter((c) => c.status !== 'blocked')
-      .filter((c) => (c.username ?? '').includes(q) || normalizeName(c.name).includes(q))
+      .filter((c) => normalizeName(c.name).includes(name) || (c.username ?? '').includes(name))
       .slice(0, 8);
-  }, [q, contacts]);
+  }, [name, contacts]);
 
-  const search = async (force = false) => {
-    if (!USERNAME_RE.test(q)) return;
+  const search = async () => {
+    if (!name || problem) return;
     setBusy(true);
     setError(null);
-    if (force) setResult(null);
+    setHits(null);
     try {
-      setResult(await searchUsername(q, { force }));
+      setHits(await searchNames(name));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -51,19 +48,13 @@ export default function SearchScreen() {
     }
   };
 
-  const found = result?.kind === 'found' ? result : null;
-  const existing = found?.card ? contacts.find((c) => c.root === found.card!.root) : undefined;
-  const isMe = !!found?.card && found.card.root === identity.root;
+  // Mesmo nome#tag em contas diferentes: avisa (o app não escolhe uma em silêncio).
+  const shown = (hits ?? []).filter((h) => !tag || h.tag.startsWith(tag));
+  const ordered = [...shown].sort((a, b) => Number(!!contacts.find((c) => c.root === b.author)) - Number(!!contacts.find((c) => c.root === a.author)));
+  const dupTags = new Set(shown.map((h) => h.tag).filter((t, i, a) => a.indexOf(t) !== i));
 
   return (
-    <Screen
-      withTabBar
-      header={
-        <ScreenHeader
-          title="Buscar"
-          right={<Pill label={snLabel(sn)} dot dotActive={sn === 'online'} />}
-        />
-      }>
+    <Screen withTabBar header={<ScreenHeader title="Buscar" right={<Pill label={node.state.status === 'ready' ? 'rede' : 'conectando…'} dot dotActive={node.state.status === 'ready'} />} />}>
       <View
         style={{
           flexDirection: 'row',
@@ -77,35 +68,29 @@ export default function SearchScreen() {
           borderColor: color.borderStrong,
           backgroundColor: color.surface,
         }}>
-        <Text variant="heading" tone="muted">
-          @
-        </Text>
-        <UsernameInput
-          accessibilityLabel="Buscar username"
+        <TextInput
+          accessibilityLabel="Buscar por nome"
           value={q}
-          onChangeValue={(v) => {
+          onChangeText={(v) => {
             setQ(v);
-            setResult(null);
+            setHits(null);
             setError(null);
           }}
-          onSubmitEditing={() => search()}
+          onSubmitEditing={search}
           returnKeyType="search"
-          placeholder="username"
-          style={typeScale.body}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="nome ou nome#123456"
+          placeholderTextColor={color.textMuted}
+          selectionColor={color.text}
+          style={[typeScale.body, { flex: 1, color: color.text, paddingVertical: space[2] }]}
         />
-        <IconButton icon="search" variant="solid" size={44} accessibilityLabel="Buscar" onPress={() => search()} disabled={!USERNAME_RE.test(q) || busy} />
+        <IconButton icon="search" variant="solid" size={44} accessibilityLabel="Buscar" onPress={search} disabled={!name || !!problem || busy} />
       </View>
-
-      {alarm ? (
-        <Card style={{ borderColor: color.danger }}>
-          <Text variant="bodyStrong" tone="danger">
-            Alerta de segurança no supernó
-          </Text>
-          <Text variant="caption" tone="secondary">
-            {alarm}. O app deixou de confiar nas respostas de username desse supernó. Contatos e conversas continuam
-            funcionando normalmente.
-          </Text>
-        </Card>
+      {q && problem ? (
+        <Text variant="caption" tone="muted">
+          Nome: {problem}.
+        </Text>
       ) : null}
 
       {local.length > 0 ? (
@@ -127,7 +112,7 @@ export default function SearchScreen() {
                 </Text>
                 {c.username ? (
                   <Text variant="caption" tone="muted">
-                    @{c.username}
+                    {c.username}
                   </Text>
                 ) : null}
               </View>
@@ -136,24 +121,16 @@ export default function SearchScreen() {
         </Card>
       ) : null}
 
-      {q && USERNAME_RE.test(q) && !result && !busy && !error ? (
+      {name && !problem && !hits && !busy && !error ? (
         <Text variant="caption" tone="muted">
-          Toque em buscar para procurar @{q} no supernó (nome exato).
+          Toque em buscar para procurar "{name}" na rede (nome exato; acentos e maiúsculas não importam).
         </Text>
       ) : null}
-
-      {!supernode ? (
-        <Card>
-          <Text tone="secondary">Busca indisponível: supernó não configurado neste build. Use o QR code.</Text>
-        </Card>
-      ) : null}
-
       {busy ? (
         <Text variant="caption" tone="muted">
-          Buscando…
+          Buscando na rede… (pelo Tor pode levar alguns segundos)
         </Text>
       ) : null}
-
       {error ? (
         <Card>
           <Text variant="bodyStrong">Não foi possível buscar</Text>
@@ -164,131 +141,55 @@ export default function SearchScreen() {
         </Card>
       ) : null}
 
-      {result?.kind === 'contact' ? (
+      {hits && ordered.length === 0 ? (
         <Card>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
-            <Avatar name={result.contact.name} size={48} />
-            <View style={{ flex: 1 }}>
-              <Text variant="bodyStrong">{result.contact.name}</Text>
-              <Text variant="caption" tone="secondary">
-                @{result.contact.username} · já é seu contato
-              </Text>
-            </View>
-          </View>
-          <Button
-            label="Abrir conversa"
-            icon="chat"
-            onPress={() => router.push({ pathname: '/chat/[root]', params: { root: result.contact.root } })}
-          />
+          <Text tone="secondary">Ninguém com o nome "{name}"{tag ? `#${tag}` : ''}.</Text>
         </Card>
       ) : null}
-
-      {result?.kind === 'not-found' ? (
-        <Card>
-          <Text tone="secondary">Ninguém registrou @{q}.</Text>
-          <SourceLine result={result} onRefresh={() => search(true)} />
-        </Card>
-      ) : null}
-
-      {found ? (
-        <Card>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
-            <Avatar name={found.card?.name || found.username} size={48} />
-            <View style={{ flex: 1 }}>
-              <Text variant="bodyStrong">{found.card?.name || 'Sem nome'}</Text>
-              <Text variant="caption" tone="secondary">
-                @{found.username} · verificado
-              </Text>
-            </View>
-            <Pill size="sm" icon="shield" label="no log" />
-          </View>
-          {found.card ? (
-            <Text variant="mono" tone="muted">
-              {fingerprint(found.card.root)}
-            </Text>
-          ) : null}
-          {isMe ? (
-            <Text variant="caption" tone="muted">
-              Esse é você.
-            </Text>
-          ) : existing?.status === 'blocked' ? (
-            <View style={{ gap: space[2] }}>
-              <Text variant="caption" tone="danger">
-                Você bloqueou essa pessoa.
-              </Text>
-              <Button
-                label="Desbloquear"
-                variant="secondary"
-                onPress={async () => {
-                  await contactsStore.setStatus(existing.root, 'accepted');
-                  router.push({ pathname: '/chat/[root]', params: { root: existing.root } });
-                }}
-              />
-            </View>
-          ) : existing ? (
-            <Button label="Abrir conversa" icon="chat" onPress={() => router.push({ pathname: '/chat/[root]', params: { root: existing.root } })} />
-          ) : found.cardText ? (
-            <Button
-              label="Adicionar contato"
-              icon="plus"
-              onPress={async () => {
-                try {
-                  const c = await contactsStore.addFromCard(found.cardText!, identity.root, found.username);
-                  router.push({ pathname: '/chat/[root]', params: { root: c.root } });
-                } catch (e) {
-                  setError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-            />
-          ) : (
-            <Text variant="caption" tone="muted">
-              Esse username existe, mas a pessoa ainda não se conectou ao supernó para publicar o endereço. Peça o QR
-              code a ela.
-            </Text>
-          )}
-          <SourceLine result={found} onRefresh={() => search(true)} />
+      {ordered.length > 0 ? (
+        <Card style={{ gap: 0, paddingVertical: space[1] }}>
+          <Text variant="label" tone="secondary" style={{ paddingVertical: space[2] }}>
+            Na rede · {ordered.length}
+          </Text>
+          {ordered.map((h) => (
+            <HitRow key={h.author} hit={h} dup={dupTags.has(h.tag)} isContact={!!contacts.find((c) => c.root === h.author)} />
+          ))}
         </Card>
       ) : null}
     </Screen>
   );
 }
 
-/** De onde veio o resultado (cache/supernó) e quando; permite forçar nova consulta. */
-function SourceLine({ result, onRefresh }: { result: Extract<SearchResult, { source: string }>; onRefresh: () => void }) {
-  const ago = formatAgo(Date.now() - result.fetchedAt);
-  const text =
-    result.source === 'supernode'
-      ? 'do supernó, agora'
-      : result.source === 'cache'
-        ? `do cache · ${ago}`
-        : `supernó indisponível · resultado de ${ago}, pode estar desatualizado`;
+function HitRow({ hit, dup, isContact }: { hit: Hit; dup: boolean; isContact: boolean }) {
+  const [p, setP] = useState<OtherProfile | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetchProfile(hit.author)
+      .then((x) => alive && setP(x))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [hit.author]);
+  const photo = usePhoto(p?.photo);
+  const title = p?.display || hit.name;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] }}>
-      <Text variant="micro" tone={result.source === 'stale-cache' ? 'danger' : 'muted'} style={{ flex: 1 }}>
-        {text}
-      </Text>
-      {result.source !== 'supernode' ? <Button label="Atualizar" variant="ghost" onPress={onRefresh} style={{ minHeight: 36 }} /> : null}
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Perfil de ${title}`}
+      onPress={() => router.push({ pathname: '/u/[author]', params: { author: hit.author, ...(dup ? { dup: '1' } : {}) } })}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[2], opacity: pressed ? 0.7 : 1 })}>
+      <Avatar name={title} size={40} uri={photo} />
+      <View style={{ flex: 1 }}>
+        <Text variant="bodyStrong" numberOfLines={1}>
+          {title}
+        </Text>
+        <Text variant="caption" tone={dup ? 'danger' : 'muted'}>
+          {hit.name}#{hit.tag}
+          {isContact ? ' · seu contato' : ''}
+          {dup ? ' · nome repetido, confira' : ''}
+        </Text>
+      </View>
+    </Pressable>
   );
-}
-
-function formatAgo(ms: number): string {
-  const min = Math.round(ms / 60000);
-  if (min < 1) return 'agora';
-  if (min < 60) return `há ${min} min`;
-  const h = Math.round(min / 60);
-  return h < 24 ? `há ${h} h` : `há ${Math.round(h / 24)} d`;
-}
-
-/** "Pedro Silva" -> "pedrosilva" (sem acentos), para casar com o texto do campo de busca. */
-function normalizeName(name: string): string {
-  return name
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9_]/g, '');
-}
-
-function snLabel(s: ReturnType<typeof useSupernodeStatus>) {
-  return { unconfigured: 'sem supernó', idle: 'supernó', connecting: 'conectando…', online: 'supernó online', offline: 'supernó offline' }[s];
 }

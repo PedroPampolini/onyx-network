@@ -96,7 +96,7 @@ export default function ChatScreen() {
                 {contact.name}
               </Text>
               <Text variant="caption" tone="muted" numberOfLines={1}>
-                {contact.username ? `@${contact.username} · ${status}` : status}
+                {contact.username ? `${contact.username} · ${status}` : status}
               </Text>
             </View>
             <IconButton

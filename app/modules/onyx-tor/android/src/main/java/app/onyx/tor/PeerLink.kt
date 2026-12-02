@@ -90,8 +90,6 @@ internal class PeerHub(
   private val me: LocalIdentity,
   private val e2ee: E2ee,
   private val events: PeerEvents,
-  /** Chave do cartório para verificar @username nos cartões (null = não configurado). */
-  private val registryKey: () -> String?,
 ) {
   private class Session(val peer: PeerId, val send: (String) -> Boolean, val close: () -> Unit)
   /** sends = vezes que foi cifrada/enviada; resets = vezes que o destino não decifrou (nack). */
@@ -252,7 +250,7 @@ internal class PeerHub(
           val sig = me.signWithDevice(Handshake.initTranscript(nonceI, nonceR, onion, myCard.onion))
           webSocket.send(JSONObject().put("t", "auth").put("sig", sig).toString())
           val session = Session(
-            PeerId(card.root, card.onion, card.name, card.device, IdentityCard.verifiedUsername(card, registryKey())),
+            PeerId(card.root, card.onion, card.name, card.device, null),
             { webSocket.send(it) },
             { webSocket.close(1001, "encerrando") },
           )
@@ -324,7 +322,7 @@ internal class PeerHub(
             val ok = Handshake.verifyDeviceSig(c, Handshake.initTranscript(nonceI!!, nonceR!!, me.card().onion, c.onion), json.getString("sig"))
             require(ok) { "prova de identidade inválida" }
             val session = Session(
-              PeerId(c.root, c.onion, c.name, c.device, IdentityCard.verifiedUsername(c, registryKey())),
+              PeerId(c.root, c.onion, c.name, c.device, null),
               { if (conn.isOpen) { conn.send(it); true } else false },
               { conn.close(1001, "encerrando") },
             )

@@ -19,12 +19,13 @@ Status possíveis: `proposta`, `aceita`, `substituída por NNNN`.
 | [0012](0012-historico-cifrado.md) | Histórico local cifrado com SQLCipher | aceita |
 | [0013](0013-e2ee-libsignal.md) | Criptografia ponta a ponta com libsignal (PQXDH + Double Ratchet) | aceita |
 | [0014](0014-supernode-dev-local.md) | Supernó em desenvolvimento: local no PC, sem Docker, Tor do sistema | aceita |
-| [0015](0015-username-cartorio.md) | @username: cartório, log de transparência, QR com tudo, minúsculas | aceita |
+| [0015](0015-username-cartorio.md) | @username: cartório, log de transparência, QR com tudo, minúsculas | substituída por 0021 |
 | [0016](0016-mailbox-supernode.md) | Mensagens offline: supernó como mailbox, pacotes de chaves, recibos (Fase 4a) | aceita |
 | [0017](0017-filas-duraveis.md) | Filas duráveis: saída com novas tentativas automáticas, entrada até gravar | aceita |
 | [0018](0018-contatos-como-mailbox.md) | Contatos como mailbox: .onion separado, tokens, selo por amigo (Fase 4b) | aceita |
 | [0019](0019-restauracao-endereco-e-backup.md) | Restaurar a frase recupera o .onion (derivado) e os contatos (backup cifrado no supernó) | aceita |
 | [0020](0020-rede-de-supernos.md) | Rede de supernós: Kademlia, registros assinados, entrada com checagem de volta e quarentena (Fase 5.0) | aceita |
+| [0021](0021-nome-tag-sem-cartorio.md) | Nome `pedro#123456` sem cartório (tag por prova de trabalho), perfil público, busca por nome (Fase 5a) | aceita |
 
 Respostas às "decisões em aberto" da [especificação](../../especificacao_rede_social_descentralizada_tor.md#9-decisões-ainda-em-aberto)
 estão distribuídas nesses ADRs.

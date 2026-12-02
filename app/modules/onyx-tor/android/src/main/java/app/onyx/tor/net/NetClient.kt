@@ -128,7 +128,7 @@ class NetClient(
 
   /** Grava os registros nos K responsáveis de cada chave. */
   fun publish(recs: List<JSONObject>): Published {
-    val groups = recs.groupBy { Xor.hex(NetRecords.dhtKey(NetRecords.label(it.getString("type"), it.getString("author")))) }
+    val groups = recs.groupBy { Xor.hex(NetRecords.dhtKey(NetRecords.labelOf(it))) }
     val ok = LinkedHashSet<String>()
     val bad = LinkedHashSet<String>()
     var stored = 0
@@ -155,15 +155,18 @@ class NetClient(
     return Published(ok.toList(), stored, bad.toList())
   }
 
-  /** A versão mais nova (e válida) de um registro de tipo único (head, backup…) do autor. */
-  fun latest(type: String, author: String): Latest? {
+  /**
+   * A versão mais nova (e válida) de um registro de tipo único (head, backup, profile, card…) do autor.
+   * `accept` = conferências extras do tipo (ex.: prova da tag do perfil, cartão do próprio autor).
+   */
+  fun latest(type: String, author: String, accept: (JSONObject) -> Boolean = { true }): Latest? {
     val targets = lookup(NetRecords.dhtKey(NetRecords.label(type, author)))
     val got = targets.map { n ->
       n to pool.submit(Callable { call(n.addr, "rec.get", JSONObject().put("type", type).put("author", author)) })
     }.mapNotNull { (n, f) ->
       try {
         val rec = f.get(timeoutMs + 5_000, TimeUnit.MILLISECONDS).optJSONObject("rec") ?: return@mapNotNull null
-        if (!NetRecords.verify(rec) || rec.getString("type") != type || rec.getString("author") != author) {
+        if (!NetRecords.verify(rec) || rec.getString("type") != type || rec.getString("author") != author || !accept(rec)) {
           log("rede: ${n.name} devolveu registro inválido — ignorado")
           null
         } else n to rec
@@ -179,6 +182,64 @@ class NetClient(
       got.filter { NetRecords.version(it.second) == v }.map { it.first.name },
       got.filter { NetRecords.version(it.second) < v }.map { it.first.name },
     )
+  }
+
+  // ------------------------------------------------------------ 5a: nomes, perfis, cartões, imagens
+
+  data class NameHit(val name: String, val tag: String, val author: String, val ts: Long)
+
+  private fun tagOk(rec: JSONObject): Boolean {
+    val b = rec.optJSONObject("body") ?: return false
+    return Tag.verify(rec.getString("author"), b.optString("name"), b.optString("nonce"), b.optString("tag"))
+  }
+
+  /**
+   * Busca por nome (exato, normalizado): pergunta aos K responsáveis por "name:<nome>", junta por autor (vale a
+   * entrada mais nova) e só mostra quem tem a PROVA DA TAG válida — senão qualquer um copiaria a tag de outro.
+   */
+  fun searchName(input: String, max: Int = 30): List<NameHit> {
+    val name = Tag.normalizeName(input)
+    require(Tag.isValidName(name)) { "nome inválido" }
+    val targets = lookup(NetRecords.dhtKey("name:$name"))
+    val best = HashMap<String, JSONObject>()
+    targets.map { n -> pool.submit(Callable { call(n.addr, "name.search", JSONObject().put("name", name)) }) }.forEach { f ->
+      val list = try { f.get(timeoutMs + 5_000, TimeUnit.MILLISECONDS).optJSONArray("entries") ?: JSONArray() } catch (_: Exception) { JSONArray() }
+      for (i in 0 until list.length()) {
+        val r = list.optJSONObject(i) ?: continue
+        if (!NetRecords.verify(r) || r.optString("type") != "name" || r.getJSONObject("body").optString("name") != name) continue
+        val cur = best[r.getString("author")]
+        if (cur == null || cur.getLong("ts") < r.getLong("ts")) best[r.getString("author")] = r
+      }
+    }
+    val active = best.values.filter { it.getJSONObject("body").optBoolean("active") }.sortedByDescending { it.getLong("ts") }.take(max)
+    // A prova custa um Argon2id por autor novo: em paralelo.
+    val checked = active.map { r -> r to pool.submit(Callable { tagOk(r) }) }
+    return checked.mapNotNull { (r, f) ->
+      if (runCatching { f.get(120, TimeUnit.SECONDS) }.getOrDefault(false)) {
+        val b = r.getJSONObject("body")
+        NameHit(name, b.getString("tag"), r.getString("author"), r.getLong("ts"))
+      } else null
+    }
+  }
+
+  fun profile(author: String): Latest? = latest("profile", author) { tagOk(it) }
+
+  /** Cartão do autor (para "Conversar"): conferido pela raiz dele. */
+  fun card(author: String): Latest? = latest("card", author) { r ->
+    runCatching { app.onyx.tor.identity.IdentityCard.decodeVerified(r.getJSONObject("body").getString("card")).root == author }.getOrDefault(false)
+  }
+
+  /** Imagem pelo hash dos bytes; o primeiro responsável com uma cópia íntegra serve. */
+  fun blob(hash: String): JSONObject? {
+    for (n in lookup(NetRecords.dhtKey("blob:$hash"))) {
+      try {
+        val r = call(n.addr, "rec.blob", JSONObject().put("hash", hash)).optJSONObject("rec") ?: continue
+        val b = r.optJSONObject("body") ?: continue
+        if (NetRecords.verify(r) && r.optString("type") == "blob" && NetRecords.blobHash(b.optString("data")) == hash) return b
+      } catch (_: Exception) {
+      }
+    }
+    return null
   }
 
   fun wipe() {

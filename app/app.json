@@ -72,7 +72,13 @@
           }
         }
       ],
-      "./plugins/withCoreLibraryDesugaring"
+      "./plugins/withCoreLibraryDesugaring",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O Onyx usa suas fotos só para a foto do seu perfil público."
+        }
+      ]
     ],
     "scheme": "onyx",
     "backgroundColor": "#000000",

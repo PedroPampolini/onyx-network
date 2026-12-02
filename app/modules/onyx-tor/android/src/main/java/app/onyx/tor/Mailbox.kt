@@ -81,7 +81,6 @@ internal class MailboxService(
   private val e2ee: () -> E2ee,
   private val me: LocalIdentity,
   private val hub: () -> PeerHub?,
-  private val registryKey: () -> String?,
   private val events: PeerEvents,
   private val contacts: ContactMailboxes,
   private val client: MailboxClient,
@@ -283,7 +282,7 @@ internal class MailboxService(
     events.onE2ee(from, "ready", null)
     if (kind.isNotEmpty()) { events.onControl(from, body); return }
     val c = opened.card
-    val peer = PeerId(from, c?.onion ?: "", c?.name ?: "", c?.device ?: "", c?.let { IdentityCard.verifiedUsername(it, registryKey()) })
+    val peer = PeerId(from, c?.onion ?: "", c?.name ?: "", c?.device ?: "", null)
     events.onInboundMessage(peer, opened.id, body.optString("text").take(Wire.MAX_TEXT_CHARS), body.optLong("ts"))
   }
 

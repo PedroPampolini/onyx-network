@@ -1,7 +1,7 @@
 import { secureDb } from '../storage/secureDb';
 
 /**
- * Contatos conhecidos (Fase 1: adicionados por QR/cartão; Fase 3: via @username).
+ * Contatos conhecidos (Fase 1: adicionados por QR/cartão; Fase 5a: pela busca de perfis).
  * Identificados pela chave RAIZ; onion/device mudam quando a pessoa troca de aparelho.
  *
  * status:
@@ -19,7 +19,7 @@ export type Contact = {
   device: string;
   card: string;
   status: ContactStatus;
-  /** @username verificado (certificado do cartório), ou null. */
+  /** nome#tag do perfil público (Fase 5a), ou null. Coluna "username" por histórico (era o @ do cartório). */
   username: string | null;
   addedAt: number;
   updatedAt: number;

@@ -73,7 +73,7 @@ export const identityStore = {
     refresh();
   },
 
-  /** Relê o estado nativo (ex.: depois de salvar o certificado de @username). */
+  /** Relê o estado nativo. */
   refresh,
 
   async setName(name: string) {

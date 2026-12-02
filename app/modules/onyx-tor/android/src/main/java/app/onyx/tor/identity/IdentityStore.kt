@@ -46,27 +46,6 @@ internal class IdentityStore(context: Context, private val vault: KeyVault) {
     install(words, name)
   }
 
-  /** Certificado do próprio @username (emitido pelo cartório), ou null. */
-  fun usernameCert(): String? = vault.get(K_UCERT)
-
-  /** @username do certificado salvo (sem reverificar — foi verificado ao salvar). */
-  fun username(): String? = usernameCert()?.let {
-    try {
-      org.json.JSONObject(String(Crypto.unb64(it.removePrefix(UsernameCert.PREFIX)), Charsets.UTF_8)).getString("u")
-    } catch (e: Exception) {
-      null
-    }
-  }
-
-  /** Guarda o certificado depois de conferir assinatura do cartório e que é desta identidade. */
-  fun setUsernameCert(cert: String, registryKey: String) {
-    val c = UsernameCert.decodeVerified(cert, registryKey)
-    require(c.root == rootPublic()) { "certificado pertence a outra identidade" }
-    val current = username()
-    require(current == null || current == c.u) { "username não pode ser alterado (atual: @$current)" }
-    vault.put(K_UCERT, cert)
-  }
-
   fun wipe() {
     vault.remove(K_ROOT); vault.remove(K_DEVICE); vault.remove(K_NAME); vault.remove(K_UCERT)
     cachedRoot = null; cachedDevice = null
@@ -75,7 +54,7 @@ internal class IdentityStore(context: Context, private val vault: KeyVault) {
   fun issueCard(onion: String): IdentityCard {
     val root = rootPriv() ?: throw IllegalStateException("identidade não criada")
     val device = devicePriv() ?: throw IllegalStateException("identidade não criada")
-    return IdentityCard.issue(root, Crypto.publicKey(device), onion, name(), System.currentTimeMillis(), usernameCert())
+    return IdentityCard.issue(root, Crypto.publicKey(device), onion, name(), System.currentTimeMillis())
   }
 
   /** Chave do `.onion` do aparelho principal, derivada da frase (ADR 0019). null sem identidade. */
@@ -112,6 +91,7 @@ internal class IdentityStore(context: Context, private val vault: KeyVault) {
     const val K_ROOT = "identity_root_v1"
     const val K_DEVICE = "identity_device_v1"
     const val K_NAME = "identity_name_v1"
+    /** Certificado do cartório da Fase 3 (removido no ADR 0021): só apagado no wipe, se existir. */
     const val K_UCERT = "identity_username_cert_v1"
   }
 }

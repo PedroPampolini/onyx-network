@@ -47,6 +47,20 @@ object NetRecords {
     else -> "$type:$author"
   }
 
+  /** Rótulo da chave no DHT a partir do registro (nome e imagem dependem do corpo). */
+  fun labelOf(rec: JSONObject): String {
+    val type = rec.getString("type")
+    val body = rec.getJSONObject("body")
+    return when (type) {
+      "name" -> "name:" + body.getString("name")
+      "blob" -> "blob:" + blobHash(body.getString("data"))
+      else -> label(type, rec.getString("author"))
+    }
+  }
+
+  /** Endereço de uma imagem: SHA-256 dos BYTES (não do base64), em base64url. */
+  fun blobHash(dataB64: String): String = Crypto.b64(Crypto.sha256(Crypto.unb64(dataB64)))
+
   fun dhtKey(label: String): ByteArray = Crypto.sha256(label.toByteArray(Charsets.UTF_8))
 
   /** Versão para escolher o mais novo entre réplicas: seq da cabeça, ts do backup. */

@@ -8,12 +8,14 @@ import { OnyxTor, fingerprint } from '../../modules/onyx-tor';
 import { Button, Card, IconButton, Screen, Text, radius, space, useTheme } from '../design-system';
 import { useIdentity } from '../features/identity/identityStore';
 import { useOnyxNode } from '../features/node/useOnyxNode';
+import { useMyProfile } from '../features/profile/profileStore';
 
 /** Mostra o cartão de identidade assinado (QR) para outra pessoa adicionar você. */
 export default function MyCardScreen() {
   const { color } = useTheme();
   const identity = useIdentity();
   const node = useOnyxNode();
+  const { profile } = useMyProfile();
   const [card, setCard] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const ready = node.state.status === 'ready';
@@ -34,9 +36,9 @@ export default function MyCardScreen() {
       }>
       <Card style={{ alignItems: 'center', paddingVertical: space[6] }}>
         <Text variant="title">{identity.name}</Text>
-        {identity.username ? (
+        {profile ? (
           <Text variant="heading" tone="secondary">
-            @{identity.username}
+            {profile.name}#{profile.tag}
           </Text>
         ) : null}
         {identity.root ? (
@@ -56,8 +58,8 @@ export default function MyCardScreen() {
       </Card>
 
       <Text variant="caption" tone="muted">
-        O cartão leva tudo para te adicionar mesmo sem o supernó: nome, @username (com o certificado do cartório),
-        endereço .onion e chaves, assinado pela sua chave raiz. Compare a impressão digital acima com a que aparece no
+        O cartão leva tudo para te adicionar mesmo sem a rede: nome, endereço .onion e chaves, assinado pela sua chave
+        raiz. Compare a impressão digital acima com a que aparece no
         aparelho da outra pessoa.
       </Text>
 

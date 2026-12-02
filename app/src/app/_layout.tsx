@@ -68,7 +68,8 @@ function RootStack() {
         <Stack.Screen name="contacts/blocked" />
         <Stack.Screen name="mailbox" />
         <Stack.Screen name="card" options={{ animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="username" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="profile-edit" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="u/[author]" />
         <Stack.Screen name="lab" />
         <Stack.Screen name="design-system" />
       </Stack.Protected>

@@ -33,8 +33,6 @@ class ProtocolVectorsTest {
     assertEquals(c.getString("sig"), card.sig)
     // Cartões codificados pelo TypeScript são aceitos pelo Kotlin.
     assertEquals(card, IdentityCard.decodeVerified(c.getString("encoded")))
-    val withUc = IdentityCard.decodeVerified(c.getString("encodedWithUc"))
-    assertEquals(v.getJSONObject("usernameCert").getString("encoded"), withUc.uc)
   }
 
   @Test fun handshake_transcripts_and_signature_match() {
@@ -45,51 +43,5 @@ class ProtocolVectorsTest {
     assertEquals(h.getString("init"), String(init, Charsets.US_ASCII))
     val device = hex(v.getJSONObject("seeds").getString("device"))
     assertEquals(h.getString("respSigByDevice"), Crypto.b64(Crypto.sign(device, resp)))
-  }
-
-  @Test fun username_certificate_verifies_and_binds_to_card() {
-    val u = v.getJSONObject("usernameCert")
-    val key = u.getString("registryKey")
-    val cert = UsernameCert.decodeVerified(u.getString("encoded"), key)
-    assertEquals(u.getString("u"), cert.u)
-    assertEquals(u.getString("signedBytes"), String(UsernameCert.signedBytes(cert.u, cert.root, cert.ts, cert.idx), Charsets.US_ASCII))
-    val card = IdentityCard.decodeVerified(v.getJSONObject("card").getString("encodedWithUc"))
-    assertEquals("pedro_99", IdentityCard.verifiedUsername(card, key))
-    // Sem a chave do cartório (não configurado) ou com outra chave: sem username.
-    assertNull(IdentityCard.verifiedUsername(card, null))
-    assertNull(IdentityCard.verifiedUsername(card, v.getJSONObject("card").getString("root")))
-  }
-
-  @Test fun merkle_consistency_proofs_match_typescript() {
-    val list = v.getJSONObject("merkle").getJSONArray("consistency")
-    assertTrue(list.length() > 10)
-    for (i in 0 until list.length()) {
-      val c = list.getJSONObject(i)
-      val proof = (0 until c.getJSONArray("proof").length()).map { Crypto.unb64(c.getJSONArray("proof").getString(it)) }
-      val first = c.getLong("first")
-      val second = c.getLong("second")
-      val r1 = Crypto.unb64(c.getString("firstRoot"))
-      val r2 = Crypto.unb64(c.getString("secondRoot"))
-      assertTrue("($first, $second)", TransparencyLog.verifyConsistency(first, second, r1, r2, proof))
-      if (first in 1 until second) {
-        assertFalse("falso positivo ($first, $second)", TransparencyLog.verifyConsistency(first, second, r2, r2, proof))
-      }
-    }
-  }
-
-  @Test fun merkle_proof_and_tree_head_verify() {
-    val m = v.getJSONObject("merkle")
-    val s = v.getJSONObject("sth")
-    val key = v.getJSONObject("usernameCert").getString("registryKey")
-    val leaves = (0 until m.getJSONArray("leavesSignedBytes").length()).map {
-      TransparencyLog.leafHash(m.getJSONArray("leavesSignedBytes").getString(it).toByteArray(Charsets.US_ASCII))
-    }
-    val idx = m.getInt("proofIndex")
-    val proof = (0 until m.getJSONArray("proof").length()).map { Crypto.unb64(m.getJSONArray("proof").getString(it)) }
-    val root = Crypto.unb64(m.getString("root"))
-    assertTrue(TransparencyLog.verifyInclusion(leaves[idx], idx.toLong(), leaves.size.toLong(), proof, root))
-    assertFalse(TransparencyLog.verifyInclusion(leaves[idx + 1], idx.toLong(), leaves.size.toLong(), proof, root))
-    assertEquals(s.getString("signedBytes"), String(TransparencyLog.sthSignedBytes(s.getLong("size"), s.getString("root"), s.getLong("ts")), Charsets.US_ASCII))
-    assertTrue(Crypto.verify(Crypto.unb64(key), TransparencyLog.sthSignedBytes(s.getLong("size"), s.getString("root"), s.getLong("ts")), Crypto.unb64(s.getString("sig"))))
   }
 }

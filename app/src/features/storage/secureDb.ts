@@ -42,7 +42,7 @@ const MIGRATIONS: string[] = [
    CREATE INDEX messages_by_peer ON messages (peer_root, at);`,
   // v3 — @username verificado do contato (Fase 3)
   `ALTER TABLE contacts ADD COLUMN username TEXT;`,
-  // v4 — cache de buscas no supernó (resultados já verificados; ver features/supernode/lookupCache.ts)
+  // v4 — cache de buscas de @username do cartório (Fase 3). Sem uso desde o ADR 0021; a tabela fica (migrações são só de ida).
   `CREATE TABLE lookup_cache (
      username TEXT PRIMARY KEY NOT NULL,
      found INTEGER NOT NULL,

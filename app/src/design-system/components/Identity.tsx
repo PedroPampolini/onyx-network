@@ -1,14 +1,14 @@
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 
 import { useTheme } from '../ThemeProvider';
 import { radius, space } from '../tokens';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
-type AvatarProps = { name: string; size?: number; inverted?: boolean; online?: boolean };
+type AvatarProps = { name: string; size?: number; inverted?: boolean; online?: boolean; /** Foto (data URI); sem ela, iniciais. */ uri?: string | null };
 
-/** Avatar com iniciais. `inverted` = disco claro (dá variedade no feed). */
-export function Avatar({ name, size = 40, inverted, online }: AvatarProps) {
+/** Avatar com foto ou iniciais. `inverted` = disco claro (dá variedade no feed). */
+export function Avatar({ name, size = 40, inverted, online, uri }: AvatarProps) {
   const { color } = useTheme();
   const initials = name
     .replace('@', '')
@@ -30,9 +30,13 @@ export function Avatar({ name, size = 40, inverted, online }: AvatarProps) {
         alignItems: 'center',
         justifyContent: 'center',
       }}>
-      <Text variant="label" style={{ fontFamily: 'SpaceGrotesk_600SemiBold', color: inverted ? color.onPrimary : color.text }}>
-        {initials}
-      </Text>
+      {uri ? (
+        <Image source={{ uri }} accessibilityIgnoresInvertColors style={{ width: size, height: size, borderRadius: size / 2 }} />
+      ) : (
+        <Text variant="label" style={{ fontFamily: 'SpaceGrotesk_600SemiBold', color: inverted ? color.onPrimary : color.text }}>
+          {initials}
+        </Text>
+      )}
       {online ? (
         <View
           style={{

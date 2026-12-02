@@ -17,8 +17,7 @@ import {
 } from '../../design-system';
 import { confirmRemoveContact } from '../../features/contacts/removeContact';
 import { useContacts, type Contact } from '../../features/contacts/useContacts';
-import { useIdentity } from '../../features/identity/identityStore';
-import { supernode } from '../../features/supernode/supernode';
+import { useMyProfile } from '../../features/profile/profileStore';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
 
 const PEER_LABEL: Record<string, string> = {
@@ -32,7 +31,7 @@ const PEER_LABEL: Record<string, string> = {
 export default function ConversationsScreen() {
   const contacts = useContacts();
   const node = useOnyxNode();
-  const identity = useIdentity();
+  const myProfile = useMyProfile();
   const accepted = contacts.filter((c) => c.status === 'accepted');
   const requests = contacts.filter((c) => c.status === 'request');
 
@@ -50,13 +49,13 @@ export default function ConversationsScreen() {
           }
         />
       }>
-      {supernode && !identity.username ? (
+      {!myProfile.profile ? (
         <Card>
-          <Text variant="bodyStrong">Escolha seu @username</Text>
+          <Text variant="bodyStrong">Crie seu perfil público</Text>
           <Text variant="caption" tone="secondary">
-            Assim as pessoas te encontram pela busca. O QR code continua funcionando sem ele.
+            Com nome#tag, as pessoas te encontram pela busca. O QR code continua funcionando sem ele.
           </Text>
-          <Button label="Escolher @username" onPress={() => router.push('/username')} />
+          <Button label="Criar perfil" onPress={() => router.push('/profile-edit')} />
         </Card>
       ) : null}
 
@@ -121,7 +120,7 @@ function ContactList({ contacts }: { contacts: Contact[] }) {
               <View style={{ flex: 1, gap: 2 }}>
                 <Text variant="bodyStrong" numberOfLines={1}>
                   {c.name}
-                  {c.username ? <Text variant="caption" tone="muted">{`  @${c.username}`}</Text> : null}
+                  {c.username ? <Text variant="caption" tone="muted">{`  ${c.username}`}</Text> : null}
                 </Text>
                 <Text variant="caption" tone="muted" numberOfLines={1}>
                   {last ? `${last.direction === 'out' ? 'Você: ' : ''}${last.text}` : peer ? PEER_LABEL[peer.state] : 'sem mensagens'}

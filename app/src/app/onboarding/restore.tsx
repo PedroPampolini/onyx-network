@@ -48,7 +48,7 @@ export default function RestoreIdentityScreen() {
           style={{ minHeight: 140, paddingTop: space[3], textAlignVertical: 'top' }}
         />
         <Text variant="caption" tone="muted">
-          Sua identidade, seu @username e seu endereço voltam iguais. Os contatos voltam do backup cifrado no supernó
+          Sua identidade, seu nome#tag e seu endereço voltam iguais. Os contatos voltam do backup cifrado no supernó
           assim que ele responder. As conversas antigas não voltam.
         </Text>
         <Text variant="caption" tone="danger">

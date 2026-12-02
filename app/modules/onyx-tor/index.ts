@@ -24,9 +24,6 @@ export type IdentityStatus = {
   /** Chave pública do aparelho (base64url). */
   device?: string | null;
   name?: string;
-  /** @username verificado pelo cartório (imutável), se já registrado. */
-  username?: string | null;
-  usernameCert?: string | null;
 };
 
 /** Cartão de identidade já com assinatura verificada pelo nativo. */
@@ -36,9 +33,6 @@ export type VerifiedCard = {
   onion: string;
   name: string;
   issuedAt: number;
-  /** Só preenchido se o certificado do cartório for válido e da mesma identidade. */
-  username: string | null;
-  hasUsernameCert: boolean;
 };
 
 export type InboundMessage = {
@@ -47,6 +41,7 @@ export type InboundMessage = {
   root: string;
   onion: string;
   name: string;
+  /** Sempre null desde o ADR 0021 (o @ do cartório saiu; nome#tag vem do perfil público). */
   username: string | null;
   text: string;
   sentAt: number;
@@ -90,6 +85,9 @@ export type E2eeState = 'negotiating' | 'ready' | 'error' | 'identity-changed';
 export type E2eeEvent = { root: string; state: E2eeState; detail?: string | null };
 export type LogEvent = { line: string; at: number };
 
+/** Perfil público (registro "profile" da rede, ADR 0021). */
+export type PublicProfile = { name: string; display: string; bio: string; photo: string; tag: string; nonce: string; ts: number };
+
 type OnyxTorEvents = {
   onStatus(state: NodeState): void;
   onMessage(msg: InboundMessage): void;
@@ -101,6 +99,8 @@ type OnyxTorEvents = {
   onE2ee(evt: E2eeEvent): void;
   onFrame(evt: FrameEvent): void;
   onLog(evt: LogEvent): void;
+  /** Prova de trabalho da tag: tentativas feitas até agora (~64 em média). */
+  onTagProgress(evt: { tries: number }): void;
 };
 
 declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
@@ -129,29 +129,6 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   pendingInbound(): InboundMessage[];
   /** Confirma que essas mensagens recebidas já estão no banco. */
   ackInbound(ids: string[]): void;
-  /** Chave pública do cartório de @username (null desliga a verificação). */
-  setRegistryKey(key: string | null): void;
-  /** Guarda o certificado do próprio @username (confere assinatura e identidade). */
-  setUsernameCert(cert: string): Promise<void>;
-  /** Certificado + prova de inclusão + tree head assinado do log de transparência. */
-  verifyUsernameInLog(
-    cert: string,
-    proof: string[],
-    size: number,
-    root: string,
-    ts: number,
-    sig: string,
-  ): Promise<{ username: string; root: string; inLog: boolean }>;
-  /** O tree head novo (assinado) estende o antigo? false = log reescrito ou assinatura inválida. */
-  verifyLogConsistency(
-    oldSize: number,
-    oldRoot: string,
-    newSize: number,
-    newRoot: string,
-    newTs: number,
-    newSig: string,
-    proof: string[],
-  ): Promise<boolean>;
   /** Frame JSON cru (sem E2EE) pela sessão autenticada — RPC com o supernó. */
   sendFrame(root: string, onion: string, frame: string): Promise<void>;
   /** Cifra o backup com chave derivada da frase (ADR 0019). */
@@ -168,6 +145,29 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   netBackupPut(blob: string, ts: number): Promise<{ nodes: string[]; stored: number; failed: string[] }>;
   /** Backup mais novo na rede (null = nenhum). `stale` = supernós que tinham uma versão mais antiga. */
   netBackupGet(): Promise<{ blob: string; ts: number; nodes: string[]; stale: string[] } | null>;
+  // 5a — perfil público e nome#tag (ADR 0021)
+  /** Tag já gerada para este nome de usuário (null = ainda não). A tag é da chave E do nome (tag v2). */
+  myTag(name: string): { nonce: string; tag: string } | null;
+  /** Prova de trabalho da tag do nome de usuário (~30–60 s em média; é sorteio). Progresso em onTagProgress. */
+  mineTag(name: string): Promise<{ nonce: string; tag: string; ms: number }>;
+  cancelMineTag(): void;
+  /** Último perfil publicado por este aparelho. */
+  myProfile(): PublicProfile | null;
+  /** photo = hash de foto já publicada ou ""; photoData/photoMime = foto nova (base64url). */
+  publishProfile(
+    name: string,
+    display: string,
+    bio: string,
+    photo: string,
+    photoData: string | null,
+    photoMime: string | null,
+  ): Promise<{ nodes: string[]; failed: string[]; name: string; tag: string; photo: string }>;
+  getProfile(author: string): Promise<(PublicProfile & { author: string; nodes: string[] }) | null>;
+  /** Busca exata por nome normalizado; só volta quem tem a prova da tag válida. */
+  searchName(name: string): Promise<{ name: string; tag: string; author: string; ts: number }[]>;
+  /** Cartão do autor publicado na rede (para "Conversar"). */
+  getCard(author: string): Promise<string | null>;
+  getBlob(hash: string): Promise<{ mime: string; data: string } | null>;
   /** Chave hex do banco SQLCipher (gerada e guardada no Keystore). */
   databaseKey(): string;
   parseCard(text: string): Promise<VerifiedCard>;

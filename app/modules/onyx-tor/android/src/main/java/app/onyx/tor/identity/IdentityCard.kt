@@ -10,8 +10,7 @@ import org.json.JSONObject
  * Bytes assinados (ordem fixa, sem ambiguidade — campos são base64url/ascii):
  *   "onyx-card-v1|" root "|" device "|" onion "|" b64(nameUtf8) "|" issuedAt
  *
- * `uc` (opcional) = certificado de @username ("onyxu1:…"), FORA da assinatura do cartão:
- * ele é autoverificável (assinado pelo cartório) e precisa citar a mesma raiz — ver UsernameCert.
+ * Cartões antigos podiam levar `uc` (certificado do cartório da Fase 3, removido no ADR 0021): é ignorado.
  */
 data class IdentityCard(
   val root: String,
@@ -20,13 +19,11 @@ data class IdentityCard(
   val name: String,
   val issuedAt: Long,
   val sig: String,
-  val uc: String? = null,
 ) {
   fun encode(): String {
     val json = JSONObject()
       .put("v", 1).put("root", root).put("device", device).put("onion", onion)
       .put("name", name).put("ts", issuedAt).put("sig", sig)
-    if (uc != null) json.put("uc", uc)
     return PREFIX + Crypto.b64(json.toString().toByteArray(Charsets.UTF_8))
   }
 
@@ -39,12 +36,12 @@ data class IdentityCard(
       "onyx-card-v1|$root|$device|$onion|${Crypto.b64(name.toByteArray(Charsets.UTF_8))}|$issuedAt"
         .toByteArray(Charsets.US_ASCII)
 
-    fun issue(rootPriv: ByteArray, devicePub: ByteArray, onion: String, name: String, issuedAt: Long, uc: String? = null): IdentityCard {
+    fun issue(rootPriv: ByteArray, devicePub: ByteArray, onion: String, name: String, issuedAt: Long): IdentityCard {
       val root = Crypto.b64(Crypto.publicKey(rootPriv))
       val device = Crypto.b64(devicePub)
       val clean = cleanName(name)
       val sig = Crypto.sign(rootPriv, signedBytes(root, device, onion, clean, issuedAt))
-      return IdentityCard(root, device, onion, clean, issuedAt, Crypto.b64(sig), uc)
+      return IdentityCard(root, device, onion, clean, issuedAt, Crypto.b64(sig))
     }
 
     fun cleanName(name: String): String = name.replace(Regex("[\\p{Cntrl}]"), " ").trim().take(MAX_NAME)
@@ -67,7 +64,6 @@ data class IdentityCard(
         name = json.optString("name"),
         issuedAt = json.getLong("ts"),
         sig = json.getString("sig"),
-        uc = json.optString("uc").takeIf { it.startsWith(UsernameCert.PREFIX) && it.length < 2048 },
       )
       require(ONION.matches(card.onion)) { "endereço onion inválido no cartão" }
       require(card.name == cleanName(card.name)) { "nome inválido no cartão" }
@@ -82,20 +78,6 @@ data class IdentityCard(
       }
       require(ok) { "assinatura do cartão inválida" }
       return card
-    }
-
-    /**
-     * @username verificado do cartão, ou null (sem certificado, cartório desconhecido,
-     * assinatura inválida ou certificado de OUTRA identidade).
-     */
-    fun verifiedUsername(card: IdentityCard, registryKey: String?): String? {
-      val uc = card.uc ?: return null
-      if (registryKey.isNullOrEmpty()) return null
-      return try {
-        UsernameCert.decodeVerified(uc, registryKey).takeIf { it.root == card.root }?.u
-      } catch (e: IllegalArgumentException) {
-        null
-      }
     }
   }
 }

@@ -70,7 +70,7 @@ export default function CreateIdentityScreen() {
           <>
             <Input label="Nome de exibição" placeholder="Como os contatos vão te ver" value={name} onChangeText={setName} maxLength={40} autoFocus />
             <Text variant="caption" tone="muted">
-              Você pode mudar o nome depois. O @username único e permanente vem numa etapa futura.
+              Você pode mudar o nome depois. O perfil público (nome#tag, foto e bio) você cria quando quiser.
             </Text>
             <Button label="Gerar identidade" onPress={create} loading={busy} disabled={!name.trim()} />
           </>
@@ -85,7 +85,7 @@ export default function CreateIdentityScreen() {
               </Text>
               <Text variant="caption" tone="danger">
                 Guarde com cuidado: se perder a frase, ninguém (nem o Onyx) consegue recuperar sua conta. E quem tiver
-                estas palavras assume o seu perfil, o seu @username e o seu endereço.
+                estas palavras assume o seu perfil, o seu nome#tag e o seu endereço.
               </Text>
               <Text variant="caption" tone="secondary">
                 Com ela você recupera a conta e os contatos em outro celular (os contatos ficam num backup cifrado no

@@ -9,7 +9,7 @@ daqui.
 | 5.0 | Rede de supernós: Kademlia, entrada de supernó, registros assinados, leitura anônima, cluster local + painel | 🛠️ implementada, aguardando teste do proprietário — [ADR 0020](decisions/0020-rede-de-supernos.md) |
 | 5.0b | Backup de contatos nos K supernós mais próximos (sai do supernó fixo) | 🛠️ implementada, aguardando APK e teste nos celulares |
 | 5.0c | Observador da rede (painel só leitura para produção, por amostragem) | 🛠️ implementada (testada no cluster local) |
-| 5a | Perfil público + nome `pedro#123456` (sem cartório) + busca por nome; remove o cartório da Fase 3 | 📋 planejada |
+| 5a | Perfil público + nome `pedro#123456` (sem cartório) + busca por nome; remove o cartório da Fase 3 | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0021](decisions/0021-nome-tag-sem-cartorio.md) |
 | 5b | Seguir (lista local, separada dos contatos do chat) | 📋 planejada |
 | 5c | Posts de texto + feed cronológico + apagar post | 📋 planejada |
 | 5d | Interações (respostas e curtidas) | 📋 planejada |
@@ -202,25 +202,27 @@ Cada registro fica nos **K = 3 supernós mais próximos** da chave (distância X
 ## 3. Nomes sem cartório: `pedro#123456` (5a)
 
 ### Formato
-- **Nome:**
+- **Nome de usuário:**
   - 3 a 20 caracteres `[a-z0-9_.]`;
   - normalizado: minúsculas, sem acento, sem espaço;
-  - **pode mudar** quando o dono quiser (é só um campo do perfil).
-- **Tag:** 6 dígitos **fixos para sempre** naquela raiz. Ela vem de uma prova de trabalho ligada à chave, e não do
-  nome. Por isso mudar o nome mantém a tag.
-- **Nome de exibição:** texto livre ("Pedro Mendes"), separado do nome.
+  - **pode mudar** quando o dono quiser, mas isso gera **tag nova** (ver abaixo).
+- **Tag:** 6 dígitos presos à raiz **e** ao nome de usuário (tag v2, decidido em 2026-12-02). Ela vem de uma prova de
+  trabalho sobre os dois. A v1 (só a chave) deixava quem tivesse a mesma tag por acaso virar "outro-nome#tag" de
+  graça, só renomeando.
+- **Nome de exibição:** texto livre ("Pedro Mendes"), não é único e muda a qualquer hora, sem prova.
 - Na UI aparece `pedro#123456`. Nas conversas, quem já é contato continua fixado pela raiz (TOFU), então o nome é
   só para **descoberta**.
 
 ### Como a tag é gerada (o processo "chato")
-- O celular procura um `nonce` tal que `Argon2id(raizPública ‖ nonce)` comece com `d` bits zero. A memória do
-  Argon2id ainda será calibrada; a ideia é usar cerca de 64 MB.
+- O celular procura um `nonce` tal que `Argon2id("onyx-tag-v2|raiz|nome|nonce")` comece com `d` bits zero
+  (19 MiB, 2 iterações; `d` = 6 por enquanto). Detalhes no [ADR 0021](decisions/0021-nome-tag-sem-cartorio.md).
 - Os próximos 20 bits, módulo 1.000.000, viram a tag.
 - **Meta:** cerca de 30 a 60 s no Redmi Note 8 Pro. Ajusta-se `d` na calibração, e o valor fica no protocolo.
 - **Verificação:** um único Argon2id (cerca de 0,3 s).
   - O supernó verifica antes de aceitar o perfil ou a entrada no índice.
   - O app verifica ao abrir um perfil e guarda o resultado em cache.
-- **Por que 6 dígitos e não 4:** a tag vem da chave, e um atacante pode tentar chaves até cair numa tag específica.
+- **Por que 6 dígitos e não 4:** a tag vem da chave e do nome, e um atacante pode tentar chaves até cair num
+  `nome#tag` específico.
   Cada tentativa custa uma prova de trabalho inteira.
   - Com 4 dígitos seriam cerca de 10 mil provas, poucas horas num PC.
   - Com 6 dígitos são cerca de 1 milhão, meses de CPU.

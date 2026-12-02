@@ -40,7 +40,7 @@ export const contactsStore = {
 
   /**
    * Valida o cartão (assinatura) no nativo e salva como contato aceito. Lança erro legível.
-   * `knownUsername`: @username já verificado por outra via (busca no supernó com prova do log).
+   * `knownUsername`: nome#tag do perfil público (prova da tag conferida na busca).
    */
   async addFromCard(cardText: string, myRoot?: string | null, knownUsername?: string | null): Promise<Contact> {
     if (!OnyxTor) throw new Error('Módulo nativo indisponível');
@@ -53,7 +53,7 @@ export const contactsStore = {
       device: card.device,
       card: cardText.trim(),
       status: 'accepted',
-      username: card.username ?? knownUsername ?? null,
+      username: knownUsername ?? null,
     });
     await reload();
     return contactsStore.byRoot(card.root)!;
@@ -100,7 +100,7 @@ export const contactsStore = {
       onion: card.onion,
       device: card.device,
       card: cardText.trim(),
-      username: card.username ?? c.username,
+      username: c.username,
     });
     await reload();
     return card;

@@ -31,7 +31,7 @@ export default function MailboxScreen() {
 
   const nameOf = (root: string) => {
     const c = contactsStore.byRoot(root);
-    return c ? (c.username ? `@${c.username}` : c.name) : fingerprint(root);
+    return c ? c.name : fingerprint(root);
   };
   const accepted = contacts.filter((c) => c.status === 'accepted').length;
 

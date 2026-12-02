@@ -4,17 +4,17 @@ Atualizado em 2026-12-02. Aparelhos: **A = S24+** e **B = Redmi Note 8 Pro**. Os
 forem testados.
 
 ## Antes de começar
-- [ ] **Instalar o APK** do build `100cbff2` nos dois aparelhos:
-  https://expo.dev/accounts/pedromendicino/projects/onyx/builds/100cbff2-4a69-4c8b-8720-dd49f55c64b3
-  - Esse APK tem tudo que ainda não foi testado: a correção do pedido de mailbox (HREQ), a restauração com o
-    mesmo `.onion` (4d) e o backup na rede (5.0b).
+- [ ] **Instalar o APK mais novo** nos dois aparelhos.
+  - O build `100cbff2` tem HREQ + 4d + 5.0b, mas **não tem a 5a** (perfil e nome#tag, que precisa do seletor de
+    foto nativo).
+  - Para testar tudo de uma vez, use um build gerado depois do commit da 5a.
 - [ ] **Começar do zero nos dois:** Configurações → Apps → Onyx → Armazenamento → Limpar dados.
-  - O supernó foi zerado, então os `@username` antigos não existem mais.
+  - O `@username` não existe mais (ADR 0021).
   - Anote as 24 palavras de A, que vão ser usadas no teste 2.
-- [ ] **No PC:** `cd Onyx-Backend && npm start` (o supernó de sempre: mailbox, cartório e backup).
+- [ ] **No PC:** `cd Onyx-Backend && npm start`. É o supernó de sempre: mailbox, backup e cartão. Ele também é
+  uma rede de 1 supernó para perfis e busca.
 - [ ] **No PC:** Metro rodando (`cd app && npx expo start`).
-- [ ] Nos dois aparelhos: criar identidade, registrar `@username`, adicionar um ao outro e trocar uma mensagem de
-  cada lado.
+- [ ] Nos dois aparelhos: criar identidade, adicionar um ao outro pelo QR e trocar uma mensagem de cada lado.
 
 Se algo falhar: tire print do **Diagnóstico** dos dois aparelhos (ou copie o log) e me mande junto com o passo em
 que falhou.
@@ -58,7 +58,42 @@ Roteiro completo: [fase-5.md → 5.0b](fase-5.md#50b--backup-na-rede-celulares-a
   5. Derrube um dos 3 (`npm run cluster -- stop snY`) e restaure a frase em A: os contatos têm que voltar dos
      outros 2.
 
-## 4. Só no PC (quando quiser)
+## 4. Perfil público e nome#tag (5a)
+Precisa do APK com a 5a.
+- [ ] **Tag:** em A, Perfil → **Criar perfil público** → escolha o **nome de usuário** → **Gerar a tag de …**.
+  - Anote quanto tempo levou e quantas tentativas fez (aparece na tela). Isso calibra a dificuldade.
+  - **Meta:** 30–60 s no Redmi, **em média**. É um sorteio: às vezes leva 3–5× a média (no PC, uma levou 1 s e
+    outra 19 s). Se demorar muito mais que isso, ou se a média ficar alta, me avise com os números.
+  - Faça o mesmo em B.
+- [ ] **Perfil:** preencha nome de exibição, bio e foto, e publique.
+  - Esperado no Diagnóstico: `perfil publicado: nome#123456 em …`.
+  - A aba Perfil mostra `nome#tag` e a foto.
+- [ ] **Busca:** em B, aba Buscar → digite o nome de A **com acento ou maiúscula** (ex.: `Pédro`) → buscar.
+  - A aparece com foto e `nome#tag`.
+  - Toque: abre o perfil (foto, bio, impressão digital).
+- [ ] **Conversar pela busca:**
+  1. Remova A dos contatos de B (lixeira).
+  2. Busque A de novo → **Conversar**.
+  3. Deve abrir o chat. A mensagem chega em A como pedido de mensagem.
+- [ ] **Nome repetido:**
+  1. Em B, edite o perfil e use **o mesmo nome** de A.
+  2. Busque esse nome: aparecem os dois, com tags diferentes. Nenhum dos dois é marcado como "repetido", porque as
+     tags são diferentes.
+- [ ] **Trocar de nome de usuário (tag v2):**
+  1. Em A, mude o nome de usuário. A tela avisa que a tag vai mudar e pede **Gerar a tag de …** de novo (~1 min).
+  2. Publique.
+  3. Busque o nome antigo: A não aparece mais.
+  4. Busque o novo: aparece **com outra tag**.
+  5. Os contatos e as conversas continuam iguais.
+- [ ] **Nome de exibição:** mude só o nome de exibição e publique. Não pede tag nova, e o chat de B passa a mostrar o
+  nome novo depois da próxima conexão.
+- [ ] **Restaurar a frase (com a 4d):** depois de restaurar A, gerar a tag **do mesmo nome de usuário** dá a **mesma
+  tag**. A aba Perfil volta a mostrar o perfil depois de publicar de novo.
+- [ ] **Painel, com o cluster:**
+  - `npm run cluster -- sn2 teste-perfil 1 pedro Pedro Teste`, depois `sn5 nomes pedro`;
+  - no Banco geral, as linhas de perfil/nome aparecem nos responsáveis.
+
+## 5. Só no PC (quando quiser)
 - [ ] Rede de supernós pelo Tor com 6 + 1: [fase-5.md → 7. Roteiros de teste → 5.0](fase-5.md#50--rede-de-supernós-pc-tor-real).
 - [ ] Painel: Banco geral, banco por supernó, apagar supernó, resetar cluster, publicar post, apagar post, "ler log".
 - [ ] Observador (5.0c): com o cluster no ar, `npm run observador -- --cluster` → http://localhost:7100.

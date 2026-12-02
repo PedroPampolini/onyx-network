@@ -23,7 +23,7 @@ import {
 import { contactsStore } from '../../features/contacts/useContacts';
 import { identityStore, useIdentity } from '../../features/identity/identityStore';
 import { nodeStore } from '../../features/node/nodeStore';
-import { forgetRegistryTracking } from '../../features/supernode/supernode';
+import { useMyProfile, usePhoto } from '../../features/profile/profileStore';
 
 const THEME_OPTIONS: { key: ThemePreference; label: string; icon: IconName }[] = [
   { key: 'dark', label: 'Escuro', icon: 'moon' },
@@ -37,6 +37,8 @@ export default function ProfileScreen() {
   const identity = useIdentity();
   const [editing, setEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const { profile, tag } = useMyProfile();
+  const photo = usePhoto(profile?.photo);
 
   const confirmWipe = () =>
     Alert.alert(
@@ -50,7 +52,6 @@ export default function ProfileScreen() {
           onPress: async () => {
             await contactsStore.clear(); // apaga contatos E histórico
             nodeStore.resetHistory();
-            forgetRegistryTracking();
             await identityStore.wipe();
           },
         },
@@ -61,12 +62,12 @@ export default function ProfileScreen() {
     <Screen withTabBar header={<ScreenHeader title="Perfil" />}>
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
-          <Avatar name={identity.name || 'Você'} size={56} />
+          <Avatar name={identity.name || 'Você'} size={56} uri={photo} />
           <View style={{ flex: 1 }}>
             <Text variant="heading">{identity.name || 'Sem nome'}</Text>
-            {identity.username ? (
+            {profile ? (
               <Text variant="label" tone="secondary">
-                @{identity.username}
+                {profile.name}#{tag ?? profile.tag}
               </Text>
             ) : null}
             <Text variant="mono" tone="muted">
@@ -100,12 +101,16 @@ export default function ProfileScreen() {
             />
           </View>
         )}
-        {identity.username ? (
-          <Text variant="caption" tone="muted">
-            @{identity.username} é permanente.
-          </Text>
+        {profile?.bio ? <Text variant="caption">{profile.bio}</Text> : null}
+        {profile ? (
+          <Button label="Editar perfil público" icon="user" variant="secondary" onPress={() => router.push('/profile-edit')} />
         ) : (
-          <Button label="Escolher meu @username" icon="user" variant="secondary" onPress={() => router.push('/username')} />
+          <View style={{ gap: space[2] }}>
+            <Text variant="caption" tone="secondary">
+              Crie um perfil público (nome#tag, foto e bio) para as pessoas te acharem pela busca.
+            </Text>
+            <Button label="Criar perfil público" icon="user" variant="secondary" onPress={() => router.push('/profile-edit')} />
+          </View>
         )}
       </Card>
 

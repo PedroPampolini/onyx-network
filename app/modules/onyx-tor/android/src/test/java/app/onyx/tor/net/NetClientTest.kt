@@ -50,7 +50,12 @@ class NetClientTest {
         val res = JSONArray()
         for (i in 0 until recs.length()) {
           val r = recs.getJSONObject(i)
-          val k = r.getString("type") + "|" + r.getString("author")
+          // Nome: uma entrada por (nome, autor); imagem: uma por hash.
+          val k = when (r.getString("type")) {
+            "name" -> "name|" + r.getString("author") + "|" + r.getJSONObject("body").getString("name")
+            "blob" -> "blob|" + NetRecords.blobHash(r.getJSONObject("body").getString("data"))
+            else -> r.getString("type") + "|" + r.getString("author")
+          }
           val cur = n.store[k]
           if (cur == null || NetRecords.version(cur) < NetRecords.version(r)) { n.store[k] = r; res.put(JSONObject().put("stored", true)) }
           else res.put(JSONObject().put("stored", false).put("reason", "já existe uma versão mais recente"))
@@ -58,6 +63,12 @@ class NetClientTest {
         JSONObject().put("results", res)
       }
       "rec.get" -> JSONObject().put("rec", n.store[args.getString("type") + "|" + args.getString("author")] ?: JSONObject.NULL)
+      "name.search" -> JSONObject().put("entries", JSONArray(n.store.values.filter {
+        it.getString("type") == "name" && it.getJSONObject("body").getString("name") == args.getString("name") && it.getJSONObject("body").getBoolean("active")
+      }))
+      "rec.blob" -> JSONObject().put("rec", n.store.values.firstOrNull {
+        it.getString("type") == "blob" && NetRecords.blobHash(it.getJSONObject("body").getString("data")) == args.getString("hash")
+      } ?: JSONObject.NULL)
       else -> throw NetRemoteError("operação desconhecida")
     }
   }
@@ -109,6 +120,28 @@ class NetClientTest {
     val p = c.publish(listOf(backup(1000)))
     assertTrue(p.nodes.size >= 2)
     assertNotNull(c.latest("backup", author))
+  }
+
+  @Test fun profile_name_search_and_photo() {
+    val (nonce, tag) = Tag.mine(author, "pedro")!!
+    val c = client()
+    val photo = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("foto".toByteArray())
+    val now = 5000L
+    c.publish(listOf(
+      NetRecords.sign(me, "blob", now, JSONObject().put("mime", "image/webp").put("data", photo)),
+      NetRecords.sign(me, "name", now, JSONObject().put("name", "pedro").put("tag", tag).put("nonce", nonce).put("active", true)),
+      NetRecords.sign(me, "profile", now, JSONObject().put("name", "pedro").put("display", "Pedro").put("bio", "")
+        .put("photo", NetRecords.blobHash(photo)).put("tag", tag).put("nonce", nonce)),
+    ))
+    // Outra chave tentando usar a mesma tag (prova copiada): não aparece.
+    val liar = ByteArray(32) { 7 }
+    c.publish(listOf(NetRecords.sign(liar, "name", now, JSONObject().put("name", "pedro").put("tag", tag).put("nonce", nonce).put("active", true))))
+
+    val hits = c.searchName("  Pédro ")
+    assertEquals(listOf(author), hits.map { it.author })
+    assertEquals(tag, hits[0].tag)
+    assertEquals("Pedro", c.profile(author)!!.rec.getJSONObject("body").getString("display"))
+    assertEquals(photo, c.blob(NetRecords.blobHash(photo))!!.getString("data"))
   }
 
   @Test fun discovered_nodes_are_remembered_between_instances() {

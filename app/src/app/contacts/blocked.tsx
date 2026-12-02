@@ -40,7 +40,7 @@ export default function BlockedContactsScreen() {
                     {c.name}
                   </Text>
                   <Text variant="caption" tone="muted" numberOfLines={1}>
-                    {c.username ? `@${c.username} · ` : ''}
+                    {c.username ? `${c.username} · ` : ''}
                     {fingerprint(c.root)}
                   </Text>
                 </View>

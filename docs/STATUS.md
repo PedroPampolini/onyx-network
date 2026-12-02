@@ -65,14 +65,14 @@ app/                                  App Android (Expo SDK 58, React Native 0.8
       KeyVault.kt                     Segredos cifrados pelo Android Keystore
       identity/                       BIP-39, Ed25519, cartão, handshake, certificado de @ e log (Merkle)
       e2ee/                           libsignal: SignalStore, E2ee, padding
-    android/src/test/                 65 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox, filas, mailbox de amigos, .onion derivado, backup, rede de supernós)
+    android/src/test/                 66 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox, filas, mailbox de amigos, .onion derivado, backup, rede de supernós, tag/perfil)
 docs/                                 Este status, roadmap, fases, ADRs, design system, desenvolvimento
 protocol/test-vectors/v1.json         Vetores do protocolo (gerados pelo supernó, conferidos pelo Kotlin)
 ../Onyx-Backend/                      Supernó Node/TS (git próprio): Tor, handshake, cartório, log — ver README de lá
 ```
 
 ## Decisões
-Todas em [decisions/](decisions/README.md) (ADRs 0001–0020). As respostas do proprietário às "decisões em aberto"
+Todas em [decisions/](decisions/README.md) (ADRs 0001–0021). As respostas do proprietário às "decisões em aberto"
 da especificação estão nesses ADRs.
 
 ## Pendências técnicas conhecidas

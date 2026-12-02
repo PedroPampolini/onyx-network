@@ -66,7 +66,7 @@ internal class OnyxNode(
   @Volatile private var startedAt = 0L
   @Volatile private var cachedCard: IdentityCard? = null
 
-  /** Chave pública do cartório de @username = raiz do supernó (vem do app.json via JS). */
+  /** Chave pública da identidade do supernó (app.json → extra.supernode.registryKey, nome histórico). */
   @Volatile var registryKey: String? = null
   /** .onion do supernó (sem sufixo). Junto com registryKey, liga a mailbox (ADR 0016). */
   @Volatile var supernodeOnion: String? = null
@@ -170,13 +170,6 @@ internal class OnyxNode(
     requireHub().sendFrame(root, peerOnion, frame)
   }
 
-  /** Salva o certificado do próprio @username (verificado) e reemite o cartão. */
-  fun setUsernameCert(cert: String) {
-    val key = registryKey ?: throw IllegalStateException("cartório não configurado")
-    identity.setUsernameCert(cert, key)
-    cachedCard = null
-  }
-
   /**
    * Coloca a mensagem na fila durável e tenta entregar. Funciona mesmo com o nó ainda subindo:
    * a mensagem sai quando ele ficar pronto. Retorna o id da mensagem.
@@ -233,6 +226,100 @@ internal class OnyxNode(
   }
 
   fun netStatus(): Map<String, Any> = mapOf("ready" to (net != null), "known" to (net?.knownCount() ?: 0), "seeds" to netSeeds.size)
+
+  // ------------------------------------------------------------ 5a: perfil público e nome#tag (ADR 0021)
+
+  @Volatile private var mineCancelled = false
+
+  private fun myRoot() = identity.rootPublic() ?: throw IllegalStateException("identidade não criada")
+  /** A tag é da chave E do nome de usuário (tag v2): uma prova guardada por nome. */
+  private fun tagKey(name: String) = "net_tag_v2:" + myRoot() + ":" + name
+  private fun profileKey() = "net_profile_v1:" + myRoot()
+
+  private fun cleanName(input: String): String {
+    val name = app.onyx.tor.net.Tag.normalizeName(input)
+    require(app.onyx.tor.net.Tag.isValidName(name)) { "nome de usuário inválido: 3 a 20 de a-z, 0-9, _ e . (sem começar/terminar com ponto)" }
+    return name
+  }
+
+  /** Tag já gerada para este nome de usuário (null = ainda não). Restaurar a frase e gerar de novo dá a mesma. */
+  fun myTag(nameInput: String): Map<String, String>? {
+    val name = runCatching { cleanName(nameInput) }.getOrNull() ?: return null
+    return vault.get(tagKey(name))?.split('|')?.takeIf { it.size == 2 }?.let { mapOf("nonce" to it[0], "tag" to it[1]) }
+  }
+
+  /**
+   * Prova de trabalho da tag deste nome de usuário (~30–60 s em média no aparelho mais lento; é sorteio, às vezes
+   * leva mais). Emite onTagProgress {tries}. Determinística (nonces a partir de 0): mesma frase + mesmo nome = mesma tag.
+   */
+  fun mineTag(nameInput: String): Map<String, Any> {
+    val name = cleanName(nameInput)
+    myTag(name)?.let { return it + ("ms" to 0L) }
+    val author = myRoot()
+    mineCancelled = false
+    val t0 = System.currentTimeMillis()
+    val r = app.onyx.tor.net.Tag.mine(author, name, 0, onTry = { n -> emit("onTagProgress", mapOf("tries" to n)) }, cancelled = { mineCancelled })
+      ?: throw IllegalStateException("cancelado")
+    vault.put(tagKey(name), "${r.first}|${r.second}")
+    val ms = System.currentTimeMillis() - t0
+    log("tag gerada: $name#${r.second} em ${ms / 1000.0} s")
+    return mapOf("nonce" to r.first, "tag" to r.second, "ms" to ms)
+  }
+
+  fun cancelMineTag() { mineCancelled = true }
+
+  /** O perfil que este aparelho publicou por último (para mostrar offline). */
+  fun myProfile(): Map<String, Any?>? = vault.get(profileKey())?.let { org.json.JSONObject(it).toMap() }
+
+  /**
+   * Publica perfil + nome no índice (+ saída do nome antigo) + cartão (+ foto nova) nos K responsáveis de cada um.
+   * photo: hash de uma foto já publicada, ou "" (sem foto); photoData/photoMime: foto nova (base64url).
+   */
+  fun publishProfile(nameInput: String, display: String, bio: String, photo: String, photoData: String?, photoMime: String?): Map<String, Any> {
+    val name = cleanName(nameInput)
+    val t = myTag(name) ?: throw IllegalStateException("gere a tag deste nome de usuário primeiro")
+    val now = System.currentTimeMillis()
+    val recs = ArrayList<org.json.JSONObject>()
+    var photoHash = photo
+    if (photoData != null) {
+      val blob = identity.signRecord("blob", now, org.json.JSONObject().put("mime", photoMime ?: "image/jpeg").put("data", photoData))
+      photoHash = app.onyx.tor.net.NetRecords.blobHash(photoData)
+      recs += blob
+    }
+    val prev = myProfile()
+    val prevName = prev?.get("name") as? String
+    if (prevName != null && prevName != name) {
+      // Saída do nome antigo: leva a prova DAQUELE nome (a tag é da chave + nome).
+      recs += identity.signRecord("name", now, org.json.JSONObject().put("name", prevName)
+        .put("tag", prev["tag"]).put("nonce", prev["nonce"]).put("active", false))
+    }
+    recs += identity.signRecord("name", now, org.json.JSONObject().put("name", name).put("tag", t["tag"]).put("nonce", t["nonce"]).put("active", true))
+    val body = org.json.JSONObject()
+      .put("name", name).put("display", display.replace(Regex("[\\x00-\\x1f\\x7f]"), " ").trim().take(40))
+      .put("bio", bio.replace(Regex("[\\x00-\\x09\\x0b-\\x1f\\x7f]"), " ").take(300)).put("photo", photoHash)
+      .put("tag", t["tag"]).put("nonce", t["nonce"])
+    recs += identity.signRecord("profile", now, body)
+    val c = card()
+    recs += identity.signRecord("card", c.issuedAt, org.json.JSONObject().put("card", c.encode()))
+    val p = requireNet().publish(recs)
+    if (p.nodes.isEmpty()) throw IllegalStateException("nenhum supernó aceitou o perfil (${p.failed.joinToString()})")
+    vault.put(profileKey(), org.json.JSONObject(body.toString()).put("ts", now).toString())
+    return mapOf("nodes" to p.nodes, "failed" to p.failed, "name" to name, "tag" to t["tag"]!!, "photo" to photoHash)
+  }
+
+  fun getProfile(author: String): Map<String, Any?>? {
+    val l = requireNet().profile(author) ?: return null
+    return l.rec.getJSONObject("body").toMap() + mapOf("author" to author, "ts" to l.rec.getLong("ts"), "nodes" to l.from)
+  }
+
+  fun searchName(name: String): List<Map<String, Any>> =
+    requireNet().searchName(name).map { mapOf("name" to it.name, "tag" to it.tag, "author" to it.author, "ts" to it.ts) }
+
+  fun getCard(author: String): String? = requireNet().card(author)?.rec?.getJSONObject("body")?.getString("card")
+
+  fun getBlob(hash: String): Map<String, String>? = requireNet().blob(hash)?.let { mapOf("mime" to it.getString("mime"), "data" to it.getString("data")) }
+
+  private fun org.json.JSONObject.toMap(): Map<String, Any?> = keys().asSequence().associateWith { k -> opt(k).takeIf { it != org.json.JSONObject.NULL } }
 
   fun updatePeerOnion(root: String, onionInput: String) {
     val o = Wire.normalizeOnion(onionInput) ?: throw IllegalArgumentException("endereço .onion v3 inválido")
@@ -371,7 +458,7 @@ internal class OnyxNode(
       if (derived != null && address != derived.address) log("aviso: .onion publicado difere do derivado da frase")
 
       onion = address
-      hub = PeerHub(socksPort, this, e2ee(), this) { registryKey }
+      hub = PeerHub(socksPort, this, e2ee(), this)
       net = app.onyx.tor.net.NetClient(app.onyx.tor.net.TorNetTransport(socksPort), netVault, ::log).also { it.setSeeds(netSeeds) }
       watchTorEvents(control)
       // TorService sinaliza ON no primeiro circuito, antes do bootstrap terminar.
@@ -379,7 +466,7 @@ internal class OnyxNode(
       waitForBootstrap(control)
       val secs = (System.currentTimeMillis() - startedAt) / 1000.0
       mailbox = MailboxService(
-        supernodeLink, ::e2ee, this, { hub }, { registryKey }, this, contactMailboxes, MailboxClient(socksPort),
+        supernodeLink, ::e2ee, this, { hub }, this, contactMailboxes, MailboxClient(socksPort),
         onStored = { root, ids, detail ->
           ids.forEach(outbox::done)
           visible(ids)?.let { emit("onStored", mapOf("root" to root, "ids" to it, "via" to "mailbox", "detail" to detail)) }
