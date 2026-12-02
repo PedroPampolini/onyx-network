@@ -75,6 +75,24 @@
   - apagar a própria resposta.
 - **O feed continua só com posts.** Respostas aparecem na conversa do post.
 
+### 6. Moderação (5e)
+Não existe moderação global, por desenho: não há autoridade central, e o autor continua nos outros supernós e
+republica.
+
+**Pessoal (no celular, privada):**
+- **Silenciar alguém:** some do feed, da busca e das respostas. O perfil ainda abre, com aviso e posts ocultos.
+- **Filtro de palavras:** sem acento e sem diferenciar maiúsculas; vale para posts e respostas.
+- Contatos bloqueados no chat também somem da parte social.
+- Tudo fica no `kv-store` do aparelho. Ninguém fica sabendo, e **não entra no backup** (é por aparelho).
+- Tela "Silenciados e filtros", com atalho na aba Perfil.
+
+**Do operador (no supernó dele):**
+- Admin `bloquear <autor> [motivo]`, `desbloquear` e `bloqueados`.
+- O supernó apaga o que tem do autor e recusa o que chegar dele. Na replicação, nem pede os registros dele aos
+  vizinhos.
+- Vale só naquele supernó.
+- **Denúncia:** fora da V1.
+
 ## Consequências
 - **Não existe "descobrir".** Sem algoritmo e sem lista pública, só se acha gente pela busca por nome ou pelo QR.
 - **Repostar não entrou** (fica para depois, se fizer sentido).

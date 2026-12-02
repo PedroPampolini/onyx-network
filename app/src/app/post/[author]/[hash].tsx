@@ -6,6 +6,7 @@ import { Avatar, Button, Card, IconButton, Input, Screen, Text, space, useTheme 
 import { feedStore, type Post } from '../../../features/feed/feed';
 import { formatWhen, PostCard } from '../../../features/feed/PostCard';
 import { useIdentity } from '../../../features/identity/identityStore';
+import { moderation, useModeration } from '../../../features/moderation/moderation';
 import { useOnyxNode } from '../../../features/node/useOnyxNode';
 import { fetchProfile, usePhoto } from '../../../features/profile/profileStore';
 
@@ -25,6 +26,9 @@ export default function PostThreadScreen() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const ready = node.state.status === 'ready';
+  useModeration();
+  const replies = data?.replies.filter((r) => !moderation.hides(r.author, r.text)) ?? [];
+  const hiddenReplies = (data?.replies.length ?? 0) - replies.length;
 
   const load = useCallback(async () => {
     setError(null);
@@ -88,7 +92,12 @@ export default function PostThreadScreen() {
             <Text variant="caption" tone="muted">
               {data ? `≈ ${data.likes} curtida(s) · ${data.replies.length} resposta(s)` : 'Buscando interações na rede…'}
             </Text>
-            {data?.replies.map((r) => <ReplyRow key={`${r.author}:${r.seq}`} reply={r} post={post} onRemoved={load} />)}
+            {replies.map((r) => <ReplyRow key={`${r.author}:${r.seq}`} reply={r} post={post} onRemoved={load} />)}
+            {hiddenReplies > 0 ? (
+              <Text variant="caption" tone="muted">
+                {hiddenReplies} resposta(s) oculta(s) por você (silenciados ou palavras filtradas).
+              </Text>
+            ) : null}
             <Card>
               <Input placeholder="Responder…" value={text} onChangeText={setText} maxLength={2000} multiline shape="box" style={{ minHeight: 72 }} />
               <Text variant="micro" tone="muted">

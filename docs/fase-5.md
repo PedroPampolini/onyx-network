@@ -13,7 +13,7 @@ daqui.
 | 5b | Seguir (lista local, separada dos contatos do chat) | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0022](decisions/0022-posts-e-feed.md) |
 | 5c | Posts de texto + feed cronológico + apagar post | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0022](decisions/0022-posts-e-feed.md) |
 | 5d | Interações (respostas e curtidas) | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0022](decisions/0022-posts-e-feed.md) |
-| 5e | Moderação local (bloquear, silenciar, política do operador) | 📋 planejada |
+| 5e | Moderação local (bloquear, silenciar, política do operador) | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0022](decisions/0022-posts-e-feed.md) |
 | 5f | Imagens em posts, só se não pesar | 📋 opcional |
 | — | Mailbox distribuída | pendência (ver fim do documento) |
 

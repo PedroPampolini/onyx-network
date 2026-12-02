@@ -161,6 +161,8 @@ export default function ProfileScreen() {
         <Divider />
         <NavRow href="/contacts/blocked" icon="lock" label="Contatos bloqueados" />
         <Divider />
+        <NavRow href="/moderation" icon="shield" label="Silenciados e filtros" />
+        <Divider />
         <NavRow href="/lab" icon="node" label="Diagnóstico do nó" />
         <Divider />
         <NavRow href="/design-system" icon="copy" label="Catálogo do design system" />
@@ -171,7 +173,7 @@ export default function ProfileScreen() {
   );
 }
 
-function NavRow({ href, icon, label }: { href: '/lab' | '/design-system' | '/contacts/blocked' | '/mailbox' | '/following'; icon: IconName; label: string }) {
+function NavRow({ href, icon, label }: { href: '/lab' | '/design-system' | '/contacts/blocked' | '/mailbox' | '/following' | '/moderation'; icon: IconName; label: string }) {
   const { color } = useTheme();
   return (
     <Link href={href} asChild>

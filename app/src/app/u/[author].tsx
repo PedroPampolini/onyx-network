@@ -8,6 +8,7 @@ import { contactsStore, useContacts } from '../../features/contacts/useContacts'
 import { feedStore, usePosts } from '../../features/feed/feed';
 import { PostCard } from '../../features/feed/PostCard';
 import { followsStore, useIsFollowing } from '../../features/follows/follows';
+import { moderation, useModeration } from '../../features/moderation/moderation';
 import { useIdentity } from '../../features/identity/identityStore';
 import { fetchCard, fetchProfile, usePhoto, type OtherProfile } from '../../features/profile/profileStore';
 
@@ -26,6 +27,8 @@ export default function PublicProfileScreen() {
   const existing = contacts.find((c) => c.root === author);
   const isMe = author === identity.root;
   const following = useIsFollowing(author);
+  useModeration();
+  const muted = moderation.isMuted(author);
   const posts = usePosts(() => feedStore.byAuthor(author, 50), [author]);
   // Quem não é seguido (nem sou eu): busca os posts recentes direto da rede ao abrir o perfil.
   useEffect(() => {
@@ -127,6 +130,18 @@ export default function PublicProfileScreen() {
               }}
             />
           ) : null}
+          {!isMe ? (
+            <Button
+              label={muted ? 'Reativar (deixar de silenciar)' : 'Silenciar'}
+              variant="ghost"
+              onPress={() => (muted ? moderation.unmute(author) : moderation.mute(author, p.display ? `${p.display} (${p.name}#${p.tag})` : `${p.name}#${p.tag}`))}
+            />
+          ) : null}
+          {muted ? (
+            <Text variant="caption" tone="secondary">
+              Silenciado por você: essa pessoa não aparece no seu feed, na busca nem nas respostas. Só você sabe disso.
+            </Text>
+          ) : null}
           {!isMe && !following ? (
             <Text variant="micro" tone="muted">
               Seguir é só neste aparelho: ninguém (nem os supernós) fica sabendo quem você segue.
@@ -165,8 +180,12 @@ export default function PublicProfileScreen() {
             <Text variant="caption" tone="muted">
               Nenhum post (ou ainda buscando na rede).
             </Text>
+          ) : muted ? (
+            <Text variant="caption" tone="muted">
+              Posts ocultos (pessoa silenciada).
+            </Text>
           ) : (
-            posts.map((x) => <PostCard key={`${x.author}:${x.seq}`} post={x} />)
+            posts.filter((x) => !moderation.hides(x.author, x.text) || isMe).map((x) => <PostCard key={`${x.author}:${x.seq}`} post={x} />)
           )}
         </>
       )}

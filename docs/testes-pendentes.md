@@ -125,7 +125,19 @@ Precisa do APK com a 5a.
 - [ ] Painel (com o cluster): `npm run cluster -- snN ler <chave de B>` mostra as entradas `[curtiu …]` e
   `[resposta a …]` no log de B.
 
-## 8. Só no PC (quando quiser)
+## 8. Moderação (5e)
+- [ ] Em B, abra o perfil de A → **Silenciar**. Os posts de A somem do feed de B, A some da busca (aparece "1
+  resultado(s) oculto(s)") e as respostas de A nas conversas ficam ocultas. **A não percebe nada.**
+- [ ] Aba Perfil → **Silenciados e filtros** → **Reativar** A. Tudo volta.
+- [ ] Adicione uma palavra ao filtro (ex.: uma palavra de um post de A). O post some do feed. Remova a palavra e ele
+  volta.
+- [ ] **Operador (PC, com o cluster):**
+  1. `npm run cluster -- snN bloquear <chave de A> spam` num dos responsáveis de A;
+  2. `snN posts <A>` fica vazio nesse supernó, mas o feed de B continua funcionando pelos outros 2;
+  3. `snN bloqueados` lista A;
+  4. `snN desbloquear <A>` desfaz.
+
+## 9. Só no PC (quando quiser)
 - [ ] Rede de supernós pelo Tor com 6 + 1: [fase-5.md → 7. Roteiros de teste → 5.0](fase-5.md#50--rede-de-supernós-pc-tor-real).
 - [ ] Painel: Banco geral, banco por supernó, apagar supernó, resetar cluster, publicar post, apagar post, "ler log".
 - [ ] Observador (5.0c): com o cluster no ar, `npm run observador -- --cluster` → http://localhost:7100.

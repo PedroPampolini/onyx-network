@@ -7,6 +7,7 @@ import { feedStore, usePosts } from '../../features/feed/feed';
 import { PostCard } from '../../features/feed/PostCard';
 import { useFollows } from '../../features/follows/follows';
 import { useIdentity } from '../../features/identity/identityStore';
+import { moderation, useModeration } from '../../features/moderation/moderation';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
 
 /**
@@ -21,7 +22,9 @@ export default function FeedScreen() {
   const nodeActive = node.state.status === 'ready';
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const posts = usePosts(() => (tab === 'mine' ? feedStore.byAuthor(identity.root ?? '') : feedStore.feed()), [tab, identity.root]);
+  useModeration(); // silenciar/filtrar re-renderiza o feed
+  const all = usePosts(() => (tab === 'mine' ? feedStore.byAuthor(identity.root ?? '') : feedStore.feed()), [tab, identity.root]);
+  const posts = all && tab === 'following' ? all.filter((p) => p.author === identity.root || !moderation.hides(p.author, p.text)) : all;
 
   const refresh = async () => {
     setRefreshing(true);

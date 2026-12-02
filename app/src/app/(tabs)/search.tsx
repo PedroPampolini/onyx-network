@@ -5,6 +5,7 @@ import { Pressable, TextInput, View } from 'react-native';
 import { Avatar, Button, Card, IconButton, Pill, Screen, ScreenHeader, Text, radius, space, typeScale, useTheme } from '../../design-system';
 import { useContacts } from '../../features/contacts/useContacts';
 import { useFollows } from '../../features/follows/follows';
+import { moderation, useModeration } from '../../features/moderation/moderation';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
 import { fetchProfile, nameProblem, normalizeName, searchNames, usePhoto, type Hit, type OtherProfile } from '../../features/profile/profileStore';
 
@@ -16,6 +17,7 @@ export default function SearchScreen() {
   const { color } = useTheme();
   const contacts = useContacts();
   const follows = useFollows();
+  useModeration();
   const node = useOnyxNode();
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,7 +53,9 @@ export default function SearchScreen() {
   };
 
   // Mesmo nome#tag em contas diferentes: avisa (o app não escolhe uma em silêncio).
-  const shown = (hits ?? []).filter((h) => !tag || h.tag.startsWith(tag));
+  const matching = (hits ?? []).filter((h) => !tag || h.tag.startsWith(tag));
+  const shown = matching.filter((h) => !moderation.hides(h.author));
+  const hiddenCount = matching.length - shown.length;
   // Primeiro quem é contato ou é seguido (a lista de quem os outros seguem não é pública, então não dá para usar "seguido por quem você segue").
   const known = (root: string) => Number(!!contacts.find((c) => c.root === root)) + Number(follows.some((f) => f.root === root));
   const ordered = [...shown].sort((a, b) => known(b.author) - known(a.author));
@@ -149,6 +153,11 @@ export default function SearchScreen() {
         <Card>
           <Text tone="secondary">Ninguém com o nome "{name}"{tag ? `#${tag}` : ''}.</Text>
         </Card>
+      ) : null}
+      {hiddenCount > 0 ? (
+        <Text variant="caption" tone="muted">
+          {hiddenCount} resultado(s) oculto(s) (silenciados ou bloqueados).
+        </Text>
       ) : null}
       {ordered.length > 0 ? (
         <Card style={{ gap: 0, paddingVertical: space[1] }}>

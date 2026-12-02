@@ -72,6 +72,7 @@ function RootStack() {
         <Stack.Screen name="u/[author]" />
         <Stack.Screen name="following" />
         <Stack.Screen name="post/[author]/[hash]" />
+        <Stack.Screen name="moderation" />
         <Stack.Screen name="lab" />
         <Stack.Screen name="design-system" />
       </Stack.Protected>
