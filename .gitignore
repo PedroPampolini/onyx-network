@@ -9,3 +9,9 @@ app/modules/*/android/.cxx/
 # Relatórios da skill testar-app
 test-reports/
 __pycache__/
+
+# Seeds do cluster local (app.config.ts)
+app/supernode.local.json
+
+# Ferramentas locais do Claude Code (skills com caminhos desta máquina)
+.claude/
