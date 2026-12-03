@@ -24,6 +24,11 @@ function deferredTask(log: string[], name: string) {
   return { run, finish: () => done() };
 }
 
+// Carregar (e transpilar) a cadeia de módulos uma vez, fora do tempo de cada teste: no runner da CI isso leva segundos.
+beforeAll(() => {
+  require('../src/features/node/nodeStore');
+  require('../src/features/net/activity');
+});
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => {
   jest.useRealTimers();

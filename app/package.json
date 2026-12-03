@@ -57,6 +57,7 @@
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/android/"
-    ]
+    ],
+    "testTimeout": 30000
   }
 }
