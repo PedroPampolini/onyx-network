@@ -552,6 +552,11 @@ O que falta:
      números ainda não aparecem;
    - no compose, o teclado do MIUI troca "QA" por "Qa" (autocorreção do teclado; avaliar `autoCorrect={false}`
      no campo do post).
+7. **Supernó em provedor externo (levantado em 2026-12-03):** qualquer pessoa deve conseguir gerar e rodar o
+   próprio supernó a partir do código, sem o cluster local. Fazer uma imagem Docker do `supernode/` (Node + Tor,
+   `data/` num volume, `.onion` e chaves gerados no primeiro start) e um passo a passo para VPS. A imagem pode ir
+   junto nas releases do GitHub. Os clusters locais (`supernode/cluster/`) nunca vão para o git: têm chaves e
+   `.onion` de cada nó.
 
 ## Pendência: mailbox distribuída (não fazer agora)
 Hoje a mailbox fica no supernó configurado no app (ADR 0016). Para ela ir para a rede, falta:
