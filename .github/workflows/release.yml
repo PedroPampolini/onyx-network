@@ -69,6 +69,7 @@ jobs:
           "$BT/apksigner" sign \
             --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --v4-signing-enabled false \
             --out "$OUT" app/android/app/build/outputs/apk/release/app-release.apk
           "$BT/apksigner" verify --print-certs "$OUT" | head -5
           rm -f "$RUNNER_TEMP/release.jks"
