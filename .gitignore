@@ -15,3 +15,6 @@ app/supernode.local.json
 
 # Ferramentas locais do Claude Code (skills com caminhos desta máquina)
 .claude/
+
+# Cobertura do Jest
+app/coverage/

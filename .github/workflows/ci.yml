@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App (tipos, lint, testes)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - name: Tipos
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npx expo lint
+      - name: Testes
+        run: npx jest --ci
+
+  supernode:
+    name: Supernó (tipos, testes, vetores do protocolo)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: supernode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: supernode/package-lock.json
+      - run: npm ci
+      - name: Tipos
+        run: npm run typecheck
+      - name: Testes
+        run: npm test
+      - name: Vetores do protocolo em dia
+        # O Kotlin e o app conferem protocol/test-vectors/v1.json. Se o código do supernó mudou o protocolo e o
+        # arquivo não foi regenerado (npm run vectors), falha aqui.
+        run: |
+          npm run vectors
+          git diff --exit-code -- ../protocol

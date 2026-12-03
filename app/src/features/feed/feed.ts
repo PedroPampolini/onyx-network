@@ -7,6 +7,7 @@ import { fg } from '../net/activity';
 import { isOnline, onBackOnline } from '../net/connectivity';
 import { nodeStore } from '../node/nodeStore';
 import { secureDb } from '../storage/secureDb';
+import { backoffFor, createLock } from './sendQueue';
 
 /**
  * Posts e feed (Fase 5c). Cada pessoa tem um LOG encadeado e assinado (seq + prev) na rede de supernós:
@@ -96,14 +97,7 @@ export function useSendState(): SendState {
 }
 
 /** Uma publicação por vez (fila e republicação usam o mesmo cadeado). */
-let lock: Promise<unknown> = Promise.resolve();
-function exclusive<T>(fn: () => Promise<T>): Promise<T> {
-  const run = lock.then(fn, fn);
-  lock = run.catch(() => {});
-  return run;
-}
-
-const BACKOFF_MS = [10_000, 30_000, 60_000, 120_000, 300_000];
+const exclusive = createLock();
 let attempt = 0;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -156,7 +150,7 @@ async function flush(): Promise<void> {
       setSend({ pending: 0, sending: false, lastError: null, retryAt: 0 });
       bump();
     } catch (e) {
-      const wait = BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)];
+      const wait = backoffFor(attempt++);
       setSend({ sending: false, lastError: errText(e), retryAt: Date.now() + wait });
       nodeStore.log(`fila de envio: falhou (${errText(e)}); nova tentativa em ${Math.round(wait / 1000)} s`);
       scheduleFlush(wait);

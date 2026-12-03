@@ -1,0 +1,83 @@
+name: Release
+
+# Criar uma release: git tag v0.1.0 && git push origin v0.1.0
+# Resultado: release no GitHub com o APK assinado (+ SHA-256) e os zips do código-fonte (o GitHub gera sozinho).
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: APK de release
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Dependências e testes do app
+        working-directory: app
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npx jest --ci
+
+      - name: Gerar o projeto Android (prebuild)
+        working-directory: app
+        env:
+          ONYX_SUPERNODE: ${{ vars.ONYX_SUPERNODE }}
+        run: |
+          export ONYX_VERSION="${VERSION#v}"
+          [ -n "$ONYX_SUPERNODE" ] || unset ONYX_SUPERNODE
+          CI=1 npx expo prebuild -p android --no-install
+
+      - name: Compilar (release)
+        working-directory: app/android
+        env:
+          ONYX_SUPERNODE: ${{ vars.ONYX_SUPERNODE }}
+        run: |
+          export ONYX_VERSION="${VERSION#v}"
+          [ -n "$ONYX_SUPERNODE" ] || unset ONYX_SUPERNODE
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Assinar com a chave de release
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$KEYSTORE_B64" ] || { echo "Falta o secret ANDROID_KEYSTORE_BASE64"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          mkdir -p dist
+          OUT="dist/onyx-${VERSION}.apk"
+          "$BT/apksigner" sign \
+            --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --out "$OUT" app/android/app/build/outputs/apk/release/app-release.apk
+          "$BT/apksigner" verify --print-certs "$OUT" | head -5
+          rm -f "$RUNNER_TEMP/release.jks"
+          (cd dist && sha256sum "onyx-${VERSION}.apk" > "onyx-${VERSION}.apk.sha256")
+
+      - name: Publicar a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRE=""
+          case "$VERSION" in v0.*) PRE="--prerelease" ;; esac
+          gh release create "$VERSION" dist/* --title "Onyx $VERSION" --generate-notes $PRE

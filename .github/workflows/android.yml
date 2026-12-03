@@ -1,0 +1,67 @@
+name: Android (Kotlin)
+
+# O build nativo é demorado (~10 min): só roda quando o módulo nativo, o protocolo ou as dependências mudam.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/modules/**'
+      - 'app/plugins/**'
+      - 'app/app.json'
+      - 'app/package-lock.json'
+      - 'protocol/**'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'app/modules/**'
+      - 'app/plugins/**'
+      - 'app/app.json'
+      - 'app/package-lock.json'
+      - 'protocol/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  kotlin:
+    name: Compilar e testar o módulo nativo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      # 17 para o build (Expo fixa jvmToolchain 17); 21 para os testes JVM (a libsignal é bytecode Java 21).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Dependências do app
+        working-directory: app
+        run: npm ci
+      - name: Gerar o projeto Android (prebuild)
+        working-directory: app
+        run: CI=1 npx expo prebuild -p android --no-install
+      - name: Compilar o Kotlin
+        working-directory: app/android
+        run: ./gradlew :onyx-tor:compileDebugKotlin
+      - name: Testes do módulo nativo (inclui os vetores do protocolo)
+        working-directory: app/android
+        run: ./gradlew :onyx-tor:testDebugUnitTest -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64
+      - name: Relatório dos testes
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-test-report
+          path: app/modules/onyx-tor/android/build/reports/tests/

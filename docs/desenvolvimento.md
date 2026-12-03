@@ -34,7 +34,7 @@ cd .. && rm -rf android                              # pasta gerada; não versio
 260 caracteres de caminho. Por isso o APK sai do EAS (Linux). Alternativas: habilitar `LongPathsEnabled` ou mover o
 projeto para um caminho curto (ex.: `D:\onyx`).
 
-## Testes Kotlin (21 testes)
+## Testes Kotlin
 ```bash
 cd app/android   # depois do prebuild
 JAVA_HOME=<jdk21> ./gradlew :onyx-tor:testDebugUnitTest
@@ -42,6 +42,41 @@ JAVA_HOME=<jdk21> ./gradlew :onyx-tor:testDebugUnitTest
 Precisa de JDK 21+ porque a libsignal é bytecode Java 21 (o `build.gradle` do módulo já força o toolchain 21 só
 para testes). Um JDK 21 portátil (Temurin) foi baixado para uma pasta temporária na sessão de 2026-11-23; se tiver
 sumido, baixar de https://adoptium.net (zip, sem instalar).
+
+## Testes do app (Jest)
+```bash
+cd app
+npm test               # jest-expo; testes em app/__tests__/ (arquivos *-test.ts)
+npm run test:watch
+npx expo lint          # ESLint (eslint-config-expo)
+```
+- Testam a lógica que não depende do aparelho: nomes (conferidos contra `protocol/test-vectors/v1.json`, os mesmos
+  vetores do supernó e do Kotlin), moderação, fila de envio, adiantamento com a rede ociosa e conectividade.
+- O nó nativo não existe nos testes (`OnyxTor` é `null`, como no Expo Go); `jest.setup.ts` troca o kv-store e o
+  `expo-sqlite` por versões em memória. Para simular o nativo num teste, `jest.doMock('../modules/onyx-tor', …)`.
+- O que depende de Tor e de dois aparelhos continua no teste de ponta a ponta no celular (skill local `testar-app`).
+
+## Pipeline (GitHub Actions)
+- `ci.yml` (todo push na `main` e todo PR): app (tipos, lint, testes) e supernó (tipos, testes e conferência de que
+  `protocol/test-vectors/v1.json` está em dia com o código: se mudar o protocolo, rode `npm run vectors`).
+- `android.yml` (só quando mudam `app/modules/`, `protocol/`, plugins ou dependências): prebuild, compila o Kotlin e
+  roda os testes nativos com JDK 21.
+- `release.yml` (ao enviar uma tag `vX.Y.Z`): ver abaixo.
+
+## Releases (GitHub, sem Play Store)
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+A pipeline compila o APK de release (arm64-v8a e armeabi-v7a), assina com a chave de release e cria a release com
+o APK, o SHA-256 e os zips do código-fonte (gerados pelo GitHub). Versões `v0.x` saem marcadas como pré-release.
+- **Versão:** vem da tag (`v0.2.1` → versão `0.2.1`, versionCode `201`, ver `app/app.config.ts`). Cada release
+  precisa de uma tag maior que a anterior, senão o Android recusa a atualização.
+- **Chave de release:** secrets do repositório `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`. **Guarde um backup do keystore e das senhas fora do GitHub:** sem
+  essa chave, nenhum APK novo instala por cima do antigo (só desinstalando, o que apaga os dados do app).
+- **Supernó embutido:** o APK usa o `app.json` (supernó principal). Para trocar sem commit, defina a variável do
+  repositório `ONYX_SUPERNODE` com o JSON `{ "onion": …, "registryKey": …, "seeds": [ … ] }`.
 
 ## Configuração nativa relevante (`app/app.json`)
 - `expo-sqlite` com `useSQLCipher: true` (banco cifrado).

@@ -557,6 +557,11 @@ O que falta:
    `data/` num volume, `.onion` e chaves gerados no primeiro start) e um passo a passo para VPS. A imagem pode ir
    junto nas releases do GitHub. Os clusters locais (`supernode/cluster/`) nunca vão para o git: têm chaves e
    `.onion` de cada nó.
+8. **Avisos do React Compiler no lint (levantado em 2026-12-03):** o `eslint-config-expo` traz regras novas
+   (`react-hooks/set-state-in-effect`, `refs`, `purity`, `preserve-manual-memoization`, `use-memo`) que o código
+   anterior não segue em 24 lugares (telas de perfil, feed, busca, `profileStore`). Estão como aviso em
+   `app/eslint.config.js` para não travar a pipeline. Corrigir aos poucos, testando no celular, e voltar a regra para
+   erro.
 
 ## Pendência: mailbox distribuída (não fazer agora)
 Hoje a mailbox fica no supernó configurado no app (ADR 0016). Para ela ir para a rede, falta:
