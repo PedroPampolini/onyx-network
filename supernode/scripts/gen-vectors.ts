@@ -1,4 +1,4 @@
-// Gera ../Onyx/protocol/test-vectors/v1.json: entradas FIXAS + saídas esperadas do protocolo.
+// Gera ../protocol/test-vectors/v1.json: entradas FIXAS + saídas esperadas do protocolo.
 // O app (Kotlin) tem um teste que precisa reproduzir os mesmos bytes/assinaturas.
 // Ed25519 é determinístico, então as assinaturas são estáveis.  Uso: npm run vectors
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ const nI = b64(Buffer.alloc(32, 0x11));
 const nR = b64(Buffer.alloc(32, 0x22));
 
 const vectors = {
-  description: 'Vetores do protocolo Onyx v1 — gerados por Onyx-Backend/scripts/gen-vectors.ts. NÃO editar à mão.',
+  description: 'Vetores do protocolo Onyx v1 — gerados por supernode/scripts/gen-vectors.ts. NÃO editar à mão.',
   seeds: { root: rootSeed.toString('hex'), device: deviceSeed.toString('hex') },
   card: {
     root: card.root,
@@ -119,7 +119,7 @@ const profileRecs = [
   }),
 };
 
-const out = resolve('../Onyx/protocol/test-vectors/v1.json');
+const out = resolve(import.meta.dirname, '../../protocol/test-vectors/v1.json');
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(vectors, null, 2) + '\n');
 console.log(`vetores gravados em ${out}`);

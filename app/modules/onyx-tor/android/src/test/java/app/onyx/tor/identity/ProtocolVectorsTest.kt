@@ -10,7 +10,7 @@ import java.io.File
 
 /**
  * Interoperabilidade Kotlin (app) ↔ TypeScript (supernó).
- * Os vetores são gerados por Onyx-Backend (`npm run vectors`) em protocol/test-vectors/v1.json.
+ * Os vetores são gerados por supernode/ (`npm run vectors`) em protocol/test-vectors/v1.json.
  * Se este teste falhar, as duas implementações do protocolo divergiram.
  */
 class ProtocolVectorsTest {

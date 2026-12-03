@@ -3,7 +3,7 @@
 Decisões: [ADR 0015](decisions/0015-username-cartorio.md), [0014](decisions/0014-supernode-dev-local.md).
 
 ## O que entrou
-**Supernó (`../Onyx-Backend`, Node + TypeScript)**
+**Supernó (`supernode/`, Node + TypeScript)**
 - `npm run setup:tor` baixa o Tor Expert Bundle oficial (confere SHA-256); `npm start` sobe Tor + servidor.
 - `.onion` fixo (chave em `data/tor/hs`); porta local automática; o Tor fecha sozinho se o supernó morrer.
 - Mesmo handshake dos celulares; cartório de `@username`; log de transparência (Merkle); busca.
@@ -29,13 +29,13 @@ Decisões: [ADR 0015](decisions/0015-username-cartorio.md), [0014](decisions/001
 
 ## Como rodar o supernó
 ```bash
-cd ../Onyx-Backend
+cd supernode
 npm install          # 1ª vez
 npm run setup:tor    # 1ª vez (baixa o Tor ~ 20 MB)
 npm start
 ```
 Ele imprime o `.onion` e a chave do cartório. Esses valores já estão em `app/app.json → expo.extra.supernode`
-(gerados em 2026-11-24). **Se apagar `Onyx-Backend/data/`, o `.onion` e a chave mudam** — atualize o `app.json` e
+(gerados em 2026-11-24). **Se apagar `supernode/data/`, o `.onion` e a chave mudam** — atualize o `app.json` e
 reinicie o Metro.
 
 ## Roteiro de teste

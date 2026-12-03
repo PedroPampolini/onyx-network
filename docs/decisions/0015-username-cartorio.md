@@ -59,4 +59,4 @@ linguagens.
 - Quem registrou mas nunca conectou depois não aparece na busca com cartão (o supernó guarda o último cartão de cada
   identidade ao autenticar). A busca avisa e sugere o QR.
 - Restaurar a frase em outro aparelho recupera o certificado automaticamente quando o supernó estiver online.
-- Perder a chave do supernó (`Onyx-Backend/data/identity.json`) = perder o cartório. **Fazer backup do `data/`.**
+- Perder a chave do supernó (`supernode/data/identity.json`) = perder o cartório. **Fazer backup do `data/`.**

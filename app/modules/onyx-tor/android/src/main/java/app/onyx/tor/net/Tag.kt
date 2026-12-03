@@ -8,7 +8,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Tag de 6 dígitos (`pedro#123456`, ADR 0021) — idêntica a Onyx-Backend/src/net/tag.ts (vetores conferem):
+ * Tag de 6 dígitos (`pedro#123456`, ADR 0021) — idêntica a supernode/src/net/tag.ts (vetores conferem):
  *   h = Argon2id("onyx-tag-v2|<raiz>|<nome>|<nonce>", sal = SHA-256("onyx-tag-v2")[0..16], 19 MiB, 2 iterações, p=1, 32 bytes)
  *   válida se h começa com DIFFICULTY bits zero; tag = uint32BE(h[4..8]) mod 1 000 000.
  * A tag é da chave E do nome de usuário: trocar de nome = prova nova = tag nova (senão quem tivesse a mesma tag

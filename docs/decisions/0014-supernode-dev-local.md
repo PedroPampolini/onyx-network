@@ -9,7 +9,7 @@
   1. `torrc` com `HiddenServiceDir` + `HiddenServicePort 80 127.0.0.1:<porta>` (simples, endereço fixo); ou
   2. `ADD_ONION` pela porta de controle (como o app faz), com chave persistida pelo supernó.
   A escolha fica para o início da Fase 3; a lógica do supernó não deve depender dela.
-- Node.js + TypeScript em `../Onyx-Backend`, servidor WebSocket só em `127.0.0.1`.
+- Node.js + TypeScript em `supernode/`, servidor WebSocket só em `127.0.0.1`.
 
 ## Consequências
 - O supernó só fica online enquanto o PC estiver ligado — exatamente o cenário que o app precisa tolerar.

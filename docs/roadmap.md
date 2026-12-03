@@ -14,7 +14,7 @@ Decisões: [0003](decisions/0003-identidade-e-usernames.md), [0004](decisions/00
 **Requisitos do proprietário:** `@username` globalmente único, **imutável** (avisar com clareza), disponibilidade
 verificada na criação. O app deve funcionar com o supernó **offline** (só registrar nome novo exige ele online).
 
-**3.1 — Esqueleto do supernó (`../Onyx-Backend`)**
+**3.1 — Esqueleto do supernó (`supernode/`)**
 - Node.js + TypeScript, rodando direto no PC (sem Docker por enquanto), usando o **Tor já instalado** no PC.
 - Publica um Onion Service (via `HiddenServiceDir` no `torrc` ou `ADD_ONION` pela porta de controle) apontando
   para um servidor WebSocket local em `127.0.0.1`.

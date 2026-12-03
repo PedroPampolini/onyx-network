@@ -73,6 +73,6 @@ sumido, baixar de https://adoptium.net (zip, sem instalar).
 ## Limpar o ambiente de desenvolvimento
 Procedimento completo (liberar/zerar usernames, resetar supernó, celulares e builds) na skill do Claude Code
 `.claude/skills/limpar-ambiente-dev/SKILL.md` — peça "limpar o ambiente" ou use `/limpar-ambiente-dev`.
-Resumo: zerar usernames = parar o supernó, apagar só `Onyx-Backend/data/supernode.db*` e, nos celulares,
-Perfil → Apagar identidade → restaurar pela frase. **Não apagar `Onyx-Backend/data/` inteira** sem querer trocar
+Resumo: zerar usernames = parar o supernó, apagar só `supernode/data/supernode.db*` e, nos celulares,
+Perfil → Apagar identidade → restaurar pela frase. **Não apagar `supernode/data/` inteira** sem querer trocar
 o `.onion` e a chave do cartório.

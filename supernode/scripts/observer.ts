@@ -13,7 +13,7 @@ import * as C from './cluster-lib.ts';
 /**
  * Observador da rede (Fase 5.0c) — painel SÓ LEITURA em http://localhost:7100.
  *
- *   npm run observador                 sementes do app (app/app.json → expo.extra.supernode), pelo Tor
+ *   npm run observador                 sementes do app (app/app.json + app/supernode.local.json), pelo Tor
  *   npm run observador -- --cluster    sementes do cluster local (cluster/), no modo dele (Tor ou direto)
  *   SEEDS=a,b npm run observador       sementes explícitas
  *
@@ -31,8 +31,13 @@ function seedsAndMode(): { seeds: string[]; direct: boolean } {
     const seeds = names.map((n) => C.readAdmin(n)?.addr).filter((a): a is string => !!a);
     return { seeds, direct: C.readConf(names[0]).direct };
   }
-  const appJson = resolve(C.ROOT, '..', 'Onyx', 'app', 'app.json');
-  const sn = JSON.parse(readFileSync(appJson, 'utf8')).expo?.extra?.supernode ?? {};
+  // Mesmo que o app enxerga: app.json + app/supernode.local.json por cima (ver app/app.config.ts).
+  const appDir = resolve(C.ROOT, '..', 'app');
+  const local = resolve(appDir, 'supernode.local.json');
+  const sn = {
+    ...(JSON.parse(readFileSync(resolve(appDir, 'app.json'), 'utf8')).expo?.extra?.supernode ?? {}),
+    ...(existsSync(local) ? JSON.parse(readFileSync(local, 'utf8')) : {}),
+  };
   const seeds = [...(Array.isArray(sn.seeds) ? sn.seeds : []), ...(sn.onion ? [sn.onion] : [])].map((s: string) => s.replace(/\.onion$/, ''));
   return { seeds: [...new Set(seeds)], direct: false };
 }

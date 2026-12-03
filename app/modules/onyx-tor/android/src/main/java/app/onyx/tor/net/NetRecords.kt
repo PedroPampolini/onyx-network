@@ -4,7 +4,7 @@ import app.onyx.tor.identity.Crypto
 import org.json.JSONObject
 
 /**
- * Registros da rede (ADR 0020) — idênticos a Onyx-Backend/src/net/records.ts:
+ * Registros da rede (ADR 0020) — idênticos a supernode/src/net/records.ts:
  *   { v:1, type, author, ts, body, sig }
  *   sig = Ed25519(raiz, "onyx-rec-v1|" + canon({v,type,author,ts,body}))
  * Todo registro é público e assinado pelo autor, ou cifrado pelo aparelho (backup).

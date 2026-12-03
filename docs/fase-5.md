@@ -372,7 +372,7 @@ app vê: registros públicos de supernós e dados públicos assinados. Nada de a
 ### Isolamento das instâncias
 Cada supernó roda em uma pasta própria, com `DATA_DIR` e `PORT` já suportados em `src/config.ts`:
 ```
-Onyx-Backend/cluster/            (fora do git)
+supernode/cluster/            (fora do git)
   sn1/  data/supernode.db  data/identity.json  data/tor/{data,hs,torrc}  log.txt  admin.json
   sn2/  ...
   sn7/  (o que entra depois)
@@ -455,7 +455,7 @@ para auditar que nada sensível fica guardado.
 
 ### 5.0b — backup na rede (celulares, APK novo)
 Duas formas de rodar:
-- **Simples:** só o supernó de sempre (`npm start` em `Onyx-Backend`). Ele vira uma rede de 1 supernó: o backup
+- **Simples:** só o supernó de sempre (`npm start` em `supernode/`). Ele vira uma rede de 1 supernó: o backup
   vai para ele pelos dois caminhos.
 - **Rede de verdade:** `npm run cluster -- up 6`. Depois, `npm run cluster -- seeds` e copie a lista para
   `app/app.json → expo.extra.supernode.seeds`, e reinicie o Metro.

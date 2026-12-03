@@ -19,7 +19,7 @@ app/                      App Android (Expo SDK 58 + React Native + TypeScript)
   src/features/           Lógica por funcionalidade (node, …)
   modules/onyx-tor/       Módulo nativo Kotlin: Tor + Onion Service + WebSocket
 docs/                     Decisões, fases, design system
-../Onyx-Backend/          Supernó opcional em TypeScript (a partir da Fase 3)
+supernode/          Supernó opcional em TypeScript (a partir da Fase 3)
 ```
 
 ## Desenvolvimento

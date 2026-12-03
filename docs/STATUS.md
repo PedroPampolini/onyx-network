@@ -35,7 +35,7 @@ sem ele, QR code e conversas continuam funcionando. Testado num Galaxy S24+ e nu
 | `819a6a3` | `fase-4` | Fase 4a — supernó como mailbox |
 | `7318315` | `fase-4` | Fase 4 — filas duráveis |
 
-Supernó: repositório git próprio em `../Onyx-Backend` (branch `main`).
+Supernó: pasta `supernode/` deste repositório (até 2026-12-03 era o repositório separado `Onyx-Backend`).
 `master` do app só tem o commit inicial. Sugestão: quando quiser, fazer merge de `fase-3` em `master` (ou abrir PR).
 
 ## O que existe no código
@@ -68,7 +68,7 @@ app/                                  App Android (Expo SDK 58, React Native 0.8
     android/src/test/                 69 testes (vetores oficiais, E2EE, interoperabilidade com o supernó, mailbox, filas, mailbox de amigos, .onion derivado, backup, rede de supernós, tag/perfil, log/feed, interações)
 docs/                                 Este status, roadmap, fases, ADRs, design system, desenvolvimento
 protocol/test-vectors/v1.json         Vetores do protocolo (gerados pelo supernó, conferidos pelo Kotlin)
-../Onyx-Backend/                      Supernó Node/TS (git próprio): Tor, handshake, cartório, log — ver README de lá
+supernode/                      Supernó Node/TS (git próprio): Tor, handshake, cartório, log — ver README de lá
 ```
 
 ## Decisões
@@ -106,7 +106,7 @@ Não bloqueiam, mas precisam ser tratadas antes de produção:
 0. **Testes pendentes nos celulares:** [testes-pendentes.md](testes-pendentes.md).
 1. Ler [desenvolvimento.md](desenvolvimento.md) (como rodar, builds, testes) — para limpar o ambiente, skill
    `limpar-ambiente-dev`.
-2. Subir o supernó quando for usar username/busca: `cd ../Onyx-Backend && npm start`.
+2. Subir o supernó quando for usar username/busca: `cd supernode && npm start`.
 3. **Fase 5** (branch `fase-5`): 5.0, 5.0b, 5.0c, 5a, 5b, 5c, 5d e 5e implementadas, aguardando o teste nos celulares
    (APK novo + [testes-pendentes.md](testes-pendentes.md), que também cobre 4b e 4d). Plano e o que falta em
    [fase-5.md](fase-5.md): 5f (imagens em posts, opcional), calibrar a tag no Redmi, decidir o `net.info`, mailbox

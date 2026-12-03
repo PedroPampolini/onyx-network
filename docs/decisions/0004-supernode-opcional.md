@@ -1,4 +1,4 @@
-# 0004 — Supernó opcional (Onyx-Backend)
+# 0004 — Supernó opcional (supernode/)
 
 **Status:** aceita · 2026-11-23
 
@@ -8,7 +8,7 @@
   feed e mailbox sempre disponível (0006).
 - **O app deve funcionar com o supernó offline.** Ele é otimização, não dependência — exceto o registro de novos
   usernames (0003).
-- Linguagem: **TypeScript (Node.js)**, em `../Onyx-Backend`. O protocolo fica implementado duas vezes (Kotlin no
+- Linguagem: **TypeScript (Node.js)**, em `supernode/`. O protocolo fica implementado duas vezes (Kotlin no
   celular, TS aqui). Mitigação: especificação escrita em `docs/protocolo/` + **vetores de teste compartilhados**
   que as duas implementações precisam passar.
 - Exposto **apenas como Onion Service** (não precisa de IP público nem domínio).

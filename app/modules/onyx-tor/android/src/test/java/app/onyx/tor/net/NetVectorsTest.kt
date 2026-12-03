@@ -11,7 +11,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Rede de supernós: Kotlin ↔ TypeScript (vetores de Onyx-Backend `npm run vectors`, seção "net").
+ * Rede de supernós: Kotlin ↔ TypeScript (vetores de supernode/ `npm run vectors`, seção "net").
  * Se falhar, o app e o supernó assinam/conferem bytes diferentes.
  */
 class NetVectorsTest {

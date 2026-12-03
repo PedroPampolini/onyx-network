@@ -1,4 +1,4 @@
-# Onyx-Backend (supernó)
+# Supernó do Onyx
 
 Supernó do Onyx em Node.js + TypeScript. Vários supernós formam uma rede (Kademlia) que guarda perfis, nomes
 (`nome#tag`), posts e backups como registros **assinados pelo autor** ou **cifrados pelo aparelho**. Também faz
@@ -12,7 +12,7 @@ npm start           # sobe o Tor + o servidor; imprime o .onion e a chave do sup
 ```
 - `npm test` — testes de protocolo, handshake, mailbox, backup, registros, tag/perfil, rede de supernós e observador
   (os arquivos rodam em sequência: a rede usa prazos curtos e a tag usa Argon2).
-- `npm run vectors` — regenera `../Onyx/protocol/test-vectors/v1.json` (vetores conferidos pelo Kotlin do app).
+- `npm run vectors` — regenera `../protocol/test-vectors/v1.json` (vetores conferidos pelo Kotlin do app).
 - `npm run typecheck`.
 
 Configuração opcional em `.env` (ver `.env.example`): `PORT` (0 = automática), `DATA_DIR`, `NODE_NAME`,
@@ -79,4 +79,4 @@ scripts/               setup-tor, gen-vectors, cluster, painel
 test/                  node:test
 ```
 
-Decisões: `../Onyx/docs/decisions/0004`, `0014`, `0016`, `0019`, `0020`, `0021` (o cartório do `0015` foi removido). Licença: AGPL-3.0-or-later.
+Decisões: `../docs/decisions/0004`, `0014`, `0016`, `0019`, `0020`, `0021` (o cartório do `0015` foi removido). Licença: AGPL-3.0-or-later.

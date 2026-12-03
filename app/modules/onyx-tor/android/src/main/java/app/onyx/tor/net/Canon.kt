@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /**
  * JSON canônico da rede de supernós (ADR 0020) — precisa gerar EXATAMENTE os mesmos bytes que
- * Onyx-Backend/src/net/canon.ts (conferido pelos vetores em protocol/test-vectors/v1.json):
+ * supernode/src/net/canon.ts (conferido pelos vetores em protocol/test-vectors/v1.json):
  *  - chaves de objeto em ordem crescente (UTF-16, como o sort do JS), só [a-z0-9_];
  *  - números só inteiros seguros (|n| ≤ 2^53-1);
  *  - strings escapadas como o JSON.stringify do ECMAScript (\" \\ \b \f \n \r \t, \u00xx minúsculo para

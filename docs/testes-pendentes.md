@@ -11,7 +11,7 @@ forem testados.
 - [ ] **Começar do zero nos dois:** Configurações → Apps → Onyx → Armazenamento → Limpar dados.
   - O `@username` não existe mais (ADR 0021).
   - Anote as 24 palavras de A, que vão ser usadas no teste 2.
-- [ ] **No PC:** `cd Onyx-Backend && npm start`. É o supernó de sempre: mailbox, backup e cartão. Ele também é
+- [ ] **No PC:** `cd supernode && npm start`. É o supernó de sempre: mailbox, backup e cartão. Ele também é
   uma rede de 1 supernó para perfis e busca.
 - [ ] **No PC:** Metro rodando (`cd app && npx expo start`).
 - [ ] Nos dois aparelhos: criar identidade, adicionar um ao outro pelo QR e trocar uma mensagem de cada lado.
@@ -24,7 +24,7 @@ Os "outros usuários" são **autores de teste dos supernós**: o admin publica p
 celular busca, segue, lê, curte, responde e silencia como faria com uma pessoa de verdade.
 
 **Preparação (PC):**
-1. `cd Onyx-Backend && npm start` (o supernó de sempre: mailbox e backup antigo) e, em outro terminal,
+1. `cd supernode && npm start` (o supernó de sempre: mailbox e backup antigo) e, em outro terminal,
    `npm run cluster -- up 6`. Espere todos ficarem verdes no `npm run painel` (~3 min).
 2. Rode `npm run cluster -- seeds`, coloque a lista em `app/app.json → expo.extra.supernode.seeds` e reinicie o
    Metro (`npx expo start`).
