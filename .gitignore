@@ -5,3 +5,7 @@ app/modules/*/android/.cxx/
 .gradle/
 *.log
 .DS_Store
+
+# Relatórios da skill testar-app
+test-reports/
+__pycache__/

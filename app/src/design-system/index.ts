@@ -10,3 +10,5 @@ export * from './components/Input';
 export * from './components/Message';
 export * from './components/Navigation';
 export * from './components/Screen';
+export * from './components/AppMark';
+export * from './components/Loading';

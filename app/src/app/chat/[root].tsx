@@ -8,6 +8,7 @@ import { confirmRemoveContact } from '../../features/contacts/removeContact';
 import { contactsStore, useContacts } from '../../features/contacts/useContacts';
 import { nodeStore } from '../../features/node/nodeStore';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
+import { useAuthor, usePhoto } from '../../features/profile/profileStore';
 
 const PEER_COPY: Record<string, string> = {
   connecting: 'conectando via Tor…',
@@ -90,15 +91,21 @@ export default function ChatScreen() {
         header={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3], padding: space[4], borderBottomWidth: 1, borderBottomColor: color.border }}>
             <IconButton icon="back" accessibilityLabel="Voltar" onPress={() => router.back()} />
-            <Avatar name={contact.name} online={peer?.state === 'open'} />
-            <View style={{ flex: 1 }}>
-              <Text variant="bodyStrong" numberOfLines={1}>
-                {contact.name}
-              </Text>
-              <Text variant="caption" tone="muted" numberOfLines={1}>
-                {contact.username ? `${contact.username} · ${status}` : status}
-              </Text>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Perfil de ${contact.name}`}
+              onPress={() => router.push({ pathname: '/u/[author]', params: { author: contact.root, from: 'chat' } })}
+              style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[3], opacity: pressed ? 0.7 : 1 })}>
+              <ChatAvatar root={contact.root} name={contact.name} online={peer?.state === 'open'} />
+              <View style={{ flex: 1 }}>
+                <Text variant="bodyStrong" numberOfLines={1}>
+                  {contact.name}
+                </Text>
+                <Text variant="caption" tone="muted" numberOfLines={1}>
+                  {contact.username ? `${contact.username} · ${status}` : status}
+                </Text>
+              </View>
+            </Pressable>
             <IconButton
               icon="trash"
               variant="plain"
@@ -214,4 +221,11 @@ export default function ChatScreen() {
       </Screen>
     </KeyboardAvoidingView>
   );
+}
+
+/** Foto do perfil público do contato (se houver). */
+function ChatAvatar({ root, name, online }: { root: string; name: string; online: boolean }) {
+  const a = useAuthor(root, name);
+  const photo = usePhoto(a.photo || null);
+  return <Avatar name={name} online={online} uri={photo} />;
 }

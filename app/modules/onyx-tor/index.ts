@@ -190,6 +190,11 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   postPublish(text: string): Promise<PostResult>;
   /** Apaga um post meu (entrada "delete" assinada apontando para o hash dele). */
   postDelete(targetHash: string): Promise<PostResult>;
+  /**
+   * Fila de envio: só ASSINA a próxima entrada do meu log (rápido, sem rede). O app guarda e publica depois com
+   * logRepublish. `to` = post alvo (reply/like) ou entrada apagada (delete). APKs antigos não têm esta função.
+   */
+  entrySign?(kind: 'post' | 'reply' | 'like' | 'delete', text: string | null, to: string | null, toAuthor: string | null): Promise<PostResult>;
   /** Republica minhas entradas + cabeça nova (mantém réplicas; cobre publicações que falharam). */
   logRepublish(entries: string[]): Promise<{ nodes: string[]; failed: string[]; stored: number }>;
   // 5d — interações (a entrada mora no MEU log; o "ref" vai para o índice do post)

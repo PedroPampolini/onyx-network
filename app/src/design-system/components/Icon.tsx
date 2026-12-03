@@ -24,12 +24,12 @@ export type IconName =
   | 'moon'
   | 'trash';
 
-type Props = { name: IconName; size?: number; color?: string; strokeWidth?: number };
+type Props = { name: IconName; size?: number; color?: string; strokeWidth?: number; /** Preenchido (ex.: coração curtido). */ filled?: boolean };
 
-export function Icon({ name, size = 20, color, strokeWidth = 1.6 }: Props) {
+export function Icon({ name, size = 20, color, strokeWidth = 1.6, filled }: Props) {
   const theme = useTheme();
   const stroke = color ?? theme.color.text;
-  const common = { stroke, strokeWidth, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+  const common = { stroke, strokeWidth, fill: filled ? stroke : 'none', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no">

@@ -328,15 +328,21 @@ internal class OnyxNode(
     return st
   }
 
-  /** Assina a próxima entrada + cabeça nova e publica. O estado avança ANTES de publicar (o app guarda a entrada e republica se falhar). */
+  /**
+   * Assina a próxima entrada + cabeça nova e (se `publish`) publica. O estado avança ANTES de publicar (o app guarda a
+   * entrada e republica se falhar). Sem `publish`: só assina (rápido, sem rede) — o app põe na fila de envio.
+   */
   @Synchronized
-  private fun appendEntry(body: org.json.JSONObject): Map<String, Any> {
+  private fun appendEntry(body: org.json.JSONObject, publish: Boolean = true): Map<String, Any> {
     val (seq, hash) = myLogState()
     val now = System.currentTimeMillis()
     val entry = identity.signRecord("entry", now, body.put("seq", seq + 1).put("prev", hash))
     val entryHash = app.onyx.tor.net.NetRecords.hash(entry)
     val head = identity.signRecord("head", now, org.json.JSONObject().put("seq", seq + 1).put("hash", entryHash))
     vault.put(logKey(), "${seq + 1}|$entryHash")
+    if (!publish) {
+      return mapOf("entry" to entry.toString(), "seq" to seq + 1, "hash" to entryHash, "ts" to now, "nodes" to emptyList<String>(), "failed" to emptyList<String>())
+    }
     val p = try {
       requireNet().publish(listOf(entry, head))
     } catch (e: Exception) {
@@ -396,6 +402,35 @@ internal class OnyxNode(
     require(kind == "like" || kind == "reply") { "tipo inválido" }
     val r = deletePost(hash)
     return withRef(r, kind, to, toAuthor, null, false, seq, hash)
+  }
+
+  /**
+   * Fila de envio: assina a entrada sem publicar (post, resposta, curtida ou apagar). O app guarda o registro e
+   * publica depois com republishLog (que também reconstrói os "ref" das interações). Em `delete`, `to` é o alvo.
+   */
+  fun signEntry(kind: String, textInput: String?, to: String?, toAuthor: String?): Map<String, Any> {
+    val body = org.json.JSONObject().put("kind", kind)
+    when (kind) {
+      "post", "reply" -> {
+        val text = textInput?.trim().orEmpty()
+        require(text.isNotEmpty() && text.length <= 2000) { "texto vazio ou grande demais (máximo 2000 caracteres)" }
+        body.put("text", text)
+        if (kind == "reply") {
+          require(to != null && toAuthor != null && HASH43.matches(to) && HASH43.matches(toAuthor)) { "post inválido" }
+          body.put("to", to).put("to_author", toAuthor)
+        }
+      }
+      "like" -> {
+        require(to != null && toAuthor != null && HASH43.matches(to) && HASH43.matches(toAuthor)) { "post inválido" }
+        body.put("to", to).put("to_author", toAuthor)
+      }
+      "delete" -> {
+        require(to != null && HASH43.matches(to)) { "alvo inválido" }
+        body.put("target", to)
+      }
+      else -> throw IllegalArgumentException("tipo de entrada inválido: $kind")
+    }
+    return appendEntry(body, publish = false)
   }
 
   fun getRefs(to: String): List<Map<String, Any?>> = requireNet().refs(to).map {

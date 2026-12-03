@@ -1,14 +1,16 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
-import { OnyxTor, type LogEntry } from '../../../modules/onyx-tor';
+import { OnyxTor, type LogEntry, type PostResult, type Ref } from '../../../modules/onyx-tor';
 import { followsStore } from '../follows/follows';
 import { identityStore } from '../identity/identityStore';
+import { fg } from '../net/activity';
 import { nodeStore } from '../node/nodeStore';
 import { secureDb } from '../storage/secureDb';
 
 /**
  * Posts e feed (Fase 5c). Cada pessoa tem um LOG encadeado e assinado (seq + prev) na rede de supernós:
- *  - postar = o nativo assina a próxima entrada + cabeça nova e publica nos K responsáveis;
+ *  - postar/responder/curtir = o nativo ASSINA a próxima entrada (rápido, sem rede); o app guarda e a FILA DE ENVIO
+ *    publica em segundo plano (com novas tentativas). A tela não fica presa esperando o Tor;
  *  - o app guarda as próprias entradas (registro assinado) e REPUBLICA ao ficar pronto (mantém as réplicas e cobre
  *    publicações que falharam);
  *  - feed = posts de quem eu sigo + os meus, em ordem cronológica (sem algoritmo). Para cada autor seguido, o app lê
@@ -21,14 +23,18 @@ export type Post = {
   hash: string;
   text: string;
   ts: number;
-  /** Meu post que ainda não chegou a nenhum supernó (vai na próxima republicação). */
+  /** Meu post que ainda não chegou a nenhum supernó (está na fila de envio). */
   pending: boolean;
 };
 
-type Row = { author: string; seq: number; hash: string; kind: string; text: string | null; ts: number; deleted: number; published: number };
+export type Reply = { author: string; seq: number; hash: string; text: string; ts: number; pending?: boolean };
+export type Interactions = { likes: number; replies: Reply[]; /** quando o índice foi lido da rede (0 = nunca) */ at: number };
+
+type Row = { author: string; seq: number; hash: string; kind: string; text: string | null; target: string | null; ts: number; deleted: number; published: number; rec: string | null };
 
 const FIRST_READ = 50; // na primeira leitura de um autor, só os posts mais recentes
 const hasNet = () => typeof OnyxTor?.postPublish === 'function';
+const hasQueue = () => typeof OnyxTor?.entrySign === 'function';
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const me = () => identityStore.getSnapshot().root ?? '';
 
@@ -69,6 +75,117 @@ async function applyEntries(author: string, entries: (LogEntry & { rec?: string 
   });
 }
 
+// ------------------------------------------------------------------ fila de envio
+
+type SendState = { pending: number; sending: boolean; lastError: string | null; retryAt: number };
+let sendState: SendState = { pending: 0, sending: false, lastError: null, retryAt: 0 };
+const sendListeners = new Set<() => void>();
+const setSend = (p: Partial<SendState>) => {
+  sendState = { ...sendState, ...p };
+  sendListeners.forEach((l) => l());
+};
+export function useSendState(): SendState {
+  return useSyncExternalStore(
+    (l) => {
+      sendListeners.add(l);
+      return () => sendListeners.delete(l);
+    },
+    () => sendState,
+  );
+}
+
+/** Uma publicação por vez (fila e republicação usam o mesmo cadeado). */
+let lock: Promise<unknown> = Promise.resolve();
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = lock.then(fn, fn);
+  lock = run.catch(() => {});
+  return run;
+}
+
+const BACKOFF_MS = [10_000, 30_000, 60_000, 120_000, 300_000];
+let attempt = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleFlush(delay = 0) {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    flush().catch(() => {});
+  }, delay);
+}
+
+/**
+ * Publica as minhas entradas que ainda não chegaram à rede. Usa a republicação do nativo, que manda as entradas + uma
+ * cabeça nova e reconstrói os "ref" das curtidas/respostas. Para um "desfazer" (delete de curtida/resposta), manda
+ * junto a entrada desfeita, para o índice do post receber o ref inativo.
+ */
+async function flush(): Promise<void> {
+  if (!OnyxTor || !hasNet() || !me()) return;
+  await exclusive(async () => {
+    const db = await secureDb();
+    const pending = await db.getAllAsync<Row>('SELECT * FROM posts WHERE author = ? AND published = 0 AND rec IS NOT NULL ORDER BY seq', me());
+    setSend({ pending: pending.length });
+    if (!pending.length) {
+      attempt = 0;
+      setSend({ lastError: null, retryAt: 0 });
+      return;
+    }
+    const targets = pending.filter((r) => r.kind === 'delete' && r.target).map((r) => r.target!);
+    const undone = targets.length
+      ? await db.getAllAsync<Row>(
+          `SELECT * FROM posts WHERE author = ? AND rec IS NOT NULL AND hash IN (${targets.map(() => '?').join(',')})`,
+          me(), ...targets,
+        )
+      : [];
+    setSend({ sending: true });
+    try {
+      const r = await OnyxTor!.logRepublish([...undone, ...pending].map((x) => x.rec!));
+      if (!r.nodes.length) throw new Error(r.failed.join(', ') || 'nenhum supernó respondeu');
+      await db.runAsync(
+        `UPDATE posts SET published = 1 WHERE author = ? AND seq IN (${pending.map(() => '?').join(',')})`,
+        me(), ...pending.map((x) => x.seq),
+      );
+      nodeStore.log(`fila de envio: ${pending.length} entrada(s) publicada(s) em ${r.nodes.join(', ')}`);
+      attempt = 0;
+      setSend({ pending: 0, sending: false, lastError: null, retryAt: 0 });
+      bump();
+    } catch (e) {
+      const wait = BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)];
+      setSend({ sending: false, lastError: errText(e), retryAt: Date.now() + wait });
+      nodeStore.log(`fila de envio: falhou (${errText(e)}); nova tentativa em ${Math.round(wait / 1000)} s`);
+      scheduleFlush(wait);
+    }
+  });
+}
+
+/** Assina e põe na fila (APK novo) ou publica na hora (APK antigo, sem `entrySign`). */
+async function sign(kind: 'post' | 'reply' | 'like' | 'delete', text: string | null, to: string | null, toAuthor: string | null, legacy: () => Promise<PostResult>): Promise<{ r: PostResult; queued: boolean }> {
+  if (hasQueue()) {
+    const r = await OnyxTor!.entrySign!(kind, text, to, toAuthor);
+    return { r, queued: true };
+  }
+  return { r: await fg(legacy), queued: false };
+}
+
+function afterSign(queued: boolean) {
+  bump();
+  if (queued) {
+    setSend({ pending: sendState.pending + 1 });
+    scheduleFlush(300);
+  }
+}
+
+// ------------------------------------------------------------------ interações (cache do índice dos posts)
+
+const refsCache = new Map<string, { refs: Ref[]; at: number }>();
+let refsVersion = 0;
+const refsListeners = new Set<() => void>();
+const bumpRefs = () => {
+  refsVersion++;
+  refsListeners.forEach((l) => l());
+};
+const REFS_FRESH_MS = 60_000;
+
 export const feedStore = {
   subscribe,
   getVersion: () => version,
@@ -93,33 +210,35 @@ export const feedStore = {
 
   async publish(text: string): Promise<Post> {
     if (!OnyxTor || !hasNet()) throw new Error('Este APK ainda não tem posts.');
-    const r = await OnyxTor.postPublish(text);
+    const { r, queued } = await sign('post', text, null, null, () => OnyxTor!.postPublish(text));
     const published = r.nodes.length > 0;
     await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'post', text: text.trim(), target: null, ts: r.ts, deleted: false, rec: r.entry }], published);
-    nodeStore.log(published ? `post #${r.seq} publicado em ${r.nodes.join(', ')}` : `post #${r.seq} guardado; vai para a rede na próxima tentativa`);
-    bump();
+    nodeStore.log(queued ? `post #${r.seq} assinado; enviando em segundo plano` : published ? `post #${r.seq} publicado em ${r.nodes.join(', ')}` : `post #${r.seq} guardado; vai para a rede na próxima tentativa`);
+    afterSign(queued);
     return { author: me(), seq: r.seq, hash: r.hash, text: text.trim(), ts: r.ts, pending: !published };
   },
 
   async remove(post: Post) {
     if (!OnyxTor || !hasNet()) throw new Error('Este APK ainda não tem posts.');
-    const r = await OnyxTor.postDelete(post.hash);
+    const { r, queued } = await sign('delete', null, post.hash, null, () => OnyxTor!.postDelete(post.hash));
     await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'delete', text: null, target: post.hash, ts: r.ts, deleted: false, rec: r.entry }], r.nodes.length > 0);
     nodeStore.log(`post #${post.seq} apagado (entrada #${r.seq})`);
-    bump();
+    afterSign(queued);
   },
 
   /**
    * Lê o que há de novo de cada autor seguido (3 por vez). Devolve quantos posts novos e quais autores falharam.
    * Um log que "mudou o passado" é recusado inteiro (o nativo confere a corrente).
    */
-  async refresh(): Promise<{ added: number; failed: string[] }> {
+  async refresh(onProgress?: (done: number, total: number) => void): Promise<{ added: number; failed: string[] }> {
     if (!OnyxTor || !hasNet()) return { added: 0, failed: [] };
     await followsStore.ensureLoaded();
     const list = followsStore.getSnapshot();
     let added = 0;
+    let done = 0;
     const failed: string[] = [];
     let i = 0;
+    onProgress?.(0, list.length);
     await Promise.all(
       Array.from({ length: Math.min(3, list.length) }, async () => {
         while (i < list.length) {
@@ -130,15 +249,17 @@ export const feedStore = {
               await applyEntries(f.root, r.entries);
               added += r.entries.filter((e) => e.kind === 'post' && !e.deleted).length;
               await followsStore.setCursor(f.root, r.headSeq, r.headHash);
+              bump(); // aparece assim que chega, sem esperar os outros autores
             }
           } catch (e) {
             failed.push(`${f.name}#${f.tag}`);
             nodeStore.log(`feed: ${f.name}#${f.tag}: ${errText(e)}`);
+          } finally {
+            onProgress?.(++done, list.length);
           }
         }
       }),
     );
-    if (added) bump();
     return { added, failed };
   },
 
@@ -168,14 +289,21 @@ export const feedStore = {
         bump();
       }
     }
-    const recs = await db.getAllAsync<{ rec: string }>('SELECT rec FROM posts WHERE author = ? AND rec IS NOT NULL ORDER BY seq', me());
-    if (!recs.length) return;
-    const r = await OnyxTor.logRepublish(recs.map((x) => x.rec));
-    if (r.nodes.length) {
-      await db.runAsync('UPDATE posts SET published = 1 WHERE author = ? AND published = 0', me());
-      bump();
-    }
+    await exclusive(async () => {
+      const recs = await db.getAllAsync<{ rec: string }>('SELECT rec FROM posts WHERE author = ? AND rec IS NOT NULL ORDER BY seq', me());
+      if (!recs.length) return;
+      const r = await OnyxTor!.logRepublish(recs.map((x) => x.rec));
+      if (r.nodes.length) {
+        await db.runAsync('UPDATE posts SET published = 1 WHERE author = ? AND published = 0', me());
+        attempt = 0;
+        setSend({ pending: 0, lastError: null, retryAt: 0 });
+        bump();
+      }
+    });
   },
+
+  /** Tenta mandar a fila agora (ex.: a pessoa tocou em "tentar agora"). */
+  sendNow: () => scheduleFlush(0),
 
   // ------------------------------------------------------------ 5d: interações
 
@@ -199,57 +327,79 @@ export const feedStore = {
   async like(post: Post) {
     if (!OnyxTor || !hasNet()) throw new Error('Este APK ainda não tem interações.');
     if (await feedStore.myLike(post)) return;
-    const r = await OnyxTor.postLike(post.hash, post.author);
+    const { r, queued } = await sign('like', null, post.hash, post.author, () => OnyxTor!.postLike(post.hash, post.author));
     await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'like', text: null, target: post.hash, ts: r.ts, deleted: false, rec: r.entry }], r.nodes.length > 0);
-    bump();
+    afterSign(queued);
+    bumpRefs();
   },
 
   async unlike(post: Post) {
     if (!OnyxTor || !hasNet()) return;
     const l = await feedStore.myLike(post);
     if (!l) return;
-    const r = await OnyxTor.undoInteraction('like', l.seq, l.hash, post.hash, post.author);
+    const { r, queued } = await sign('delete', null, l.hash, null, () => OnyxTor!.undoInteraction('like', l.seq, l.hash, post.hash, post.author));
     await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'delete', text: null, target: l.hash, ts: r.ts, deleted: false, rec: r.entry }], r.nodes.length > 0);
-    bump();
+    afterSign(queued);
+    bumpRefs();
   },
 
   async reply(post: Post, text: string) {
     if (!OnyxTor || !hasNet()) throw new Error('Este APK ainda não tem interações.');
-    const r = await OnyxTor.postReply(text, post.hash, post.author);
+    const { r, queued } = await sign('reply', text, post.hash, post.author, () => OnyxTor!.postReply(text, post.hash, post.author));
     await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'reply', text: text.trim(), target: post.hash, ts: r.ts, deleted: false, rec: r.entry }], r.nodes.length > 0);
-    nodeStore.log(`resposta publicada (índice do post em ${r.refNodes.join(', ') || 'nenhum supernó ainda'})`);
-    bump();
+    nodeStore.log(queued ? `resposta #${r.seq} assinada; enviando em segundo plano` : 'resposta publicada');
+    afterSign(queued);
+    bumpRefs();
   },
 
   /** Apaga uma resposta MINHA (entrada "delete" + ref inativo no índice do post). */
   async removeReply(reply: { seq: number; hash: string }, post: Post) {
     if (!OnyxTor || !hasNet()) return;
-    const r = await OnyxTor.undoInteraction('reply', reply.seq, reply.hash, post.hash, post.author);
+    const { r, queued } = await sign('delete', null, reply.hash, null, () => OnyxTor!.undoInteraction('reply', reply.seq, reply.hash, post.hash, post.author));
     await applyEntries(me(), [{ seq: r.seq, hash: r.hash, prev: '', kind: 'delete', text: null, target: reply.hash, ts: r.ts, deleted: false, rec: r.entry }], r.nodes.length > 0);
-    bump();
+    afterSign(queued);
+    bumpRefs();
   },
 
+  /** Lê o índice do post na rede e guarda em cache (assinaturas conferidas pelo nativo). */
+  async fetchRefs(post: Pick<Post, 'hash'>): Promise<void> {
+    if (!OnyxTor || !hasNet()) return;
+    const refs = await OnyxTor.getRefs(post.hash);
+    refsCache.set(post.hash, { refs, at: Date.now() });
+    bumpRefs();
+  },
+
+  /** O índice deste post foi lido há pouco? (o adiantamento pula os que estão frescos) */
+  refsFresh: (hash: string) => Date.now() - (refsCache.get(hash)?.at ?? 0) < REFS_FRESH_MS,
+
   /**
-   * Interações do post, lidas do índice na rede (assinadas por quem interagiu; contagens aproximadas).
-   * As minhas que ainda não chegaram à rede entram pelo cache local.
+   * Interações do post: as dos OUTROS vêm do índice na rede (cache); as MINHAS vêm do meu log local, que é a fonte
+   * certa (inclui o que ainda está na fila e desconta o que eu desfiz). Contagens aproximadas.
    */
-  async interactions(post: Post): Promise<{ likes: number; replies: { author: string; seq: number; hash: string; text: string; ts: number }[] }> {
-    const refs = OnyxTor && hasNet() ? await OnyxTor.getRefs(post.hash) : [];
+  async interactions(post: Pick<Post, 'hash'>): Promise<Interactions> {
+    const c = refsCache.get(post.hash);
     const mine = await (await secureDb()).getAllAsync<Row>(
       `SELECT * FROM posts WHERE author = ? AND kind IN ('reply', 'like') AND target = ? AND deleted = 0`,
       me(), post.hash,
     );
-    const key = (a: string, s: number) => `${a}:${s}`;
-    const seen = new Set(refs.map((r) => key(r.author, r.seq)));
-    const all = [...refs, ...mine.filter((m) => !seen.has(key(m.author, m.seq))).map((m) => ({ author: m.author, kind: m.kind as 'reply' | 'like', seq: m.seq, hash: m.hash, text: m.text, ts: m.ts }))];
+    const others = (c?.refs ?? []).filter((r) => r.author !== me());
+    const all = [
+      ...others.map((r) => ({ ...r, pending: false })),
+      ...mine.map((m) => ({ author: m.author, kind: m.kind as 'reply' | 'like', seq: m.seq, hash: m.hash, text: m.text, ts: m.ts, pending: !m.published })),
+    ];
     return {
       likes: new Set(all.filter((r) => r.kind === 'like').map((r) => r.author)).size,
-      replies: all.filter((r) => r.kind === 'reply').map((r) => ({ author: r.author, seq: r.seq, hash: r.hash, text: r.text ?? '', ts: r.ts })).sort((a, b) => a.ts - b.ts),
+      replies: all
+        .filter((r) => r.kind === 'reply')
+        .map((r) => ({ author: r.author, seq: r.seq, hash: r.hash, text: r.text ?? '', ts: r.ts, pending: r.pending }))
+        .sort((a, b) => a.ts - b.ts),
+      at: c?.at ?? 0,
     };
   },
 
   async clear() {
     await (await secureDb()).runAsync('DELETE FROM posts');
+    refsCache.clear();
     bump();
   },
 };
@@ -258,10 +408,18 @@ export const feedStore = {
 let started = false;
 if (OnyxTor && hasNet()) {
   OnyxTor.addListener('onStatus', (st) => {
-    if (st.status !== 'ready' || started) return;
+    if (st.status !== 'ready') return;
+    if (started) {
+      // Voltou a ficar pronto (ex.: rede caiu e voltou): tenta a fila de novo.
+      if (sendState.pending) scheduleFlush(2_000);
+      return;
+    }
     started = true;
     setTimeout(() => {
-      feedStore.syncMine().catch((e) => nodeStore.log(`posts: não deu para sincronizar agora (${errText(e)})`));
+      feedStore
+        .syncMine()
+        .catch((e) => nodeStore.log(`posts: não deu para sincronizar agora (${errText(e)})`))
+        .finally(() => flush().catch(() => {}));
       feedStore.refresh().catch(() => {});
     }, 8_000);
   });
@@ -282,4 +440,30 @@ export function usePosts(load: () => Promise<Post[]>, deps: unknown[]): Post[] |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v, ...deps]);
   return posts;
+}
+
+/** Interações do post (do cache + as minhas), atualizadas quando o cache ou o meu log mudam. null = carregando. */
+export function useInteractions(post: Pick<Post, 'hash'> | null | undefined): Interactions | null {
+  const rv = useSyncExternalStore(
+    (l) => {
+      refsListeners.add(l);
+      return () => refsListeners.delete(l);
+    },
+    () => refsVersion,
+  );
+  const v = useSyncExternalStore(subscribe, () => version);
+  const [data, setData] = useState<Interactions | null>(null);
+  const hash = post?.hash;
+  useEffect(() => {
+    if (!hash) return;
+    let alive = true;
+    feedStore
+      .interactions({ hash })
+      .then((d) => alive && setData(d))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [hash, rv, v]);
+  return data;
 }

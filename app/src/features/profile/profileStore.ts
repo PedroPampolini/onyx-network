@@ -118,24 +118,101 @@ if (OnyxTor && hasNet()) {
 
 const PROFILE_TTL_MS = 5 * 60 * 1000;
 const profiles = new Map<string, { p: OtherProfile | null; at: number }>();
+const inflight = new Map<string, Promise<OtherProfile | null>>();
+let profilesVersion = 0;
+const profileListeners = new Set<() => void>();
+const bumpProfiles = () => {
+  profilesVersion++;
+  profileListeners.forEach((l) => l());
+};
 
+/** Já tenho este perfil lido da rede há pouco? (o adiantamento pula) */
+export const profileFresh = (author: string) => Date.now() - (profiles.get(author)?.at ?? 0) < PROFILE_TTL_MS;
+
+/**
+ * Perfil de outra pessoa. Várias telas pedindo o mesmo autor ao mesmo tempo (ex.: 5 respostas da mesma pessoa)
+ * viram UMA busca na rede. Se a rede falhar, tenta mais uma vez; offline, devolve o último conhecido.
+ */
 export async function fetchProfile(author: string, force = false): Promise<OtherProfile | null> {
   const c = profiles.get(author);
   if (c && !force && Date.now() - c.at < PROFILE_TTL_MS) return c.p;
   if (!OnyxTor || !hasNet()) return c?.p ?? diskProfile(author);
-  try {
-    const p = await OnyxTor.getProfile(author);
-    profiles.set(author, { p, at: Date.now() });
-    if (p) {
-      Storage.setItemSync(`onyx.profile.${author}`, JSON.stringify(p));
-      followsStore.refreshSnapshot(author, p).catch(() => {});
+  const running = inflight.get(author);
+  if (running) return running;
+  const job = (async () => {
+    let lastErr: unknown;
+    for (let i = 0; i < 2; i++) {
+      try {
+        const p = await OnyxTor!.getProfile(author);
+        profiles.set(author, { p, at: Date.now() });
+        if (p) {
+          Storage.setItemSync(`onyx.profile.${author}`, JSON.stringify(p));
+          followsStore.refreshSnapshot(author, p).catch(() => {});
+        }
+        bumpProfiles();
+        return p;
+      } catch (e) {
+        lastErr = e;
+        if (i === 0) await new Promise((r) => setTimeout(r, 2_000));
+      }
     }
-    return p;
-  } catch (e) {
     const old = c?.p ?? diskProfile(author);
     if (old) return old; // offline: mostra o último conhecido
-    throw e;
+    throw lastErr;
+  })();
+  inflight.set(author, job);
+  try {
+    return await job;
+  } finally {
+    inflight.delete(author);
   }
+}
+
+/** Perfil que já está em memória ou no disco, sem ir à rede (para mostrar algo na hora). */
+export function cachedProfile(author: string): OtherProfile | null {
+  return profiles.get(author)?.p ?? diskProfile(author);
+}
+
+export type AuthorInfo = {
+  /** Nome de exibição (ou o nome de usuário). */
+  title: string;
+  /** nome#tag, ou '' se ainda não sei. */
+  handle: string;
+  photo: string;
+  state: 'ok' | 'loading' | 'missing' | 'error';
+};
+
+const shortKey = (root: string) => `${root.slice(0, 6)}…`;
+
+/**
+ * Nome, nome#tag e foto de QUALQUER autor (posts, respostas, chat): mostra o cache na hora e atualiza pela rede.
+ * Se a rede falhar ou a pessoa não tiver perfil, mostra o começo da chave em vez de "…" para sempre.
+ */
+export function useAuthor(root: string, fallbackName?: string | null): AuthorInfo {
+  useSyncExternalStore(
+    (l) => {
+      profileListeners.add(l);
+      return () => profileListeners.delete(l);
+    },
+    () => profilesVersion,
+  );
+  const [failed, setFailed] = useState<'missing' | 'error' | null>(null);
+  useEffect(() => {
+    if (!root) return;
+    let alive = true;
+    setFailed(null);
+    fetchProfile(root)
+      .then((p) => alive && !p && setFailed('missing'))
+      .catch(() => alive && setFailed('error'));
+    return () => {
+      alive = false;
+    };
+  }, [root]);
+  const p = root ? cachedProfile(root) : null;
+  if (p) return { title: p.display || p.name, handle: `${p.name}#${p.tag}`, photo: p.photo, state: 'ok' };
+  const title = fallbackName || shortKey(root);
+  if (failed) return { title, handle: failed === 'missing' ? 'sem perfil público' : 'perfil indisponível agora', photo: '', state: failed };
+  return { title: fallbackName || 'Carregando…', handle: '', photo: '', state: 'loading' };
 }
 
 function diskProfile(author: string): OtherProfile | null {

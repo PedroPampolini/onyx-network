@@ -72,7 +72,7 @@ export default function ComposeScreen() {
               Aguardando o seu nó conectar à rede Tor…
             </Text>
           ) : null}
-          <Button label={busy ? 'Publicando…' : 'Publicar'} disabled={!trimmed || busy || !ready || !profile} onPress={publish} />
+          <Button label={busy ? 'Assinando…' : 'Publicar'} disabled={!trimmed || busy || !ready || !profile} onPress={publish} />
         </Card>
       </Screen>
     </KeyboardAvoidingView>

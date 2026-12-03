@@ -2,21 +2,15 @@ import { Image, View } from 'react-native';
 
 import { useTheme } from '../ThemeProvider';
 import { radius, space } from '../tokens';
+import { AppMark } from './AppMark';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
-type AvatarProps = { name: string; size?: number; inverted?: boolean; online?: boolean; /** Foto (data URI); sem ela, iniciais. */ uri?: string | null };
+type AvatarProps = { name: string; size?: number; inverted?: boolean; online?: boolean; /** Foto (data URI); sem ela, a marca do app. */ uri?: string | null };
 
-/** Avatar com foto ou iniciais. `inverted` = disco claro (dá variedade no feed). */
+/** Avatar com foto ou, sem foto, a marca do app. `inverted` = disco claro. */
 export function Avatar({ name, size = 40, inverted, online, uri }: AvatarProps) {
   const { color } = useTheme();
-  const initials = name
-    .replace('@', '')
-    .split(/\s+/)
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
   return (
     <View
       accessibilityLabel={`Avatar de ${name}`}
@@ -33,9 +27,7 @@ export function Avatar({ name, size = 40, inverted, online, uri }: AvatarProps) 
       {uri ? (
         <Image source={{ uri }} accessibilityIgnoresInvertColors style={{ width: size, height: size, borderRadius: size / 2 }} />
       ) : (
-        <Text variant="label" style={{ fontFamily: 'SpaceGrotesk_600SemiBold', color: inverted ? color.onPrimary : color.text }}>
-          {initials}
-        </Text>
+        <AppMark size={Math.round(size * 0.55)} color={inverted ? color.onPrimary : color.textMuted} />
       )}
       {online ? (
         <View

@@ -86,6 +86,7 @@ class OnyxTorModule : Module() {
     // 5c — posts (log encadeado do autor) e feed
     AsyncFunction("postPublish") { text: String -> requireNode().publishPost(text) }
     AsyncFunction("postDelete") { target: String -> requireNode().deletePost(target) }
+    AsyncFunction("entrySign") { kind: String, text: String?, to: String?, toAuthor: String? -> requireNode().signEntry(kind, text, to, toAuthor) }
     AsyncFunction("logRepublish") { entries: List<String> -> requireNode().republishLog(entries) }
     // 5d — interações
     AsyncFunction("postReply") { text: String, to: String, toAuthor: String -> requireNode().reply(text, to, toAuthor) }

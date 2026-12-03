@@ -1,13 +1,14 @@
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
-import { Avatar, Button, Card, IconButton, Pill, Screen, ScreenHeader, Text, radius, space, typeScale, useTheme } from '../../design-system';
+import { Avatar, Button, Card, IconButton, NetLoader, Pill, Screen, ScreenHeader, Text, radius, space, typeScale, useTheme } from '../../design-system';
 import { useContacts } from '../../features/contacts/useContacts';
 import { useFollows } from '../../features/follows/follows';
 import { moderation, useModeration } from '../../features/moderation/moderation';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
-import { fetchProfile, nameProblem, normalizeName, searchNames, usePhoto, type Hit, type OtherProfile } from '../../features/profile/profileStore';
+import { fg } from '../../features/net/activity';
+import { nameProblem, normalizeName, searchNames, useAuthor, usePhoto, type Hit } from '../../features/profile/profileStore';
 
 /**
  * Busca por nome na rede de supernós (Fase 5a): "pedro" lista todos os pedros (nome exato, sem acento e sem
@@ -23,6 +24,9 @@ export default function SearchScreen() {
   const [busy, setBusy] = useState(false);
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Nomes cujo perfil não existe nos responsáveis (registro de nome velho/órfão): não aparecem como resultado.
+  const [orphans, setOrphans] = useState<Set<string>>(new Set());
+  const markOrphan = useCallback((author: string) => setOrphans((o) => (o.has(author) ? o : new Set(o).add(author))), []);
 
   const [rawName, rawTag] = q.split('#');
   const name = normalizeName(rawName ?? '');
@@ -44,7 +48,7 @@ export default function SearchScreen() {
     setError(null);
     setHits(null);
     try {
-      setHits(await searchNames(name));
+      setHits(await fg(searchNames(name)));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -54,8 +58,9 @@ export default function SearchScreen() {
 
   // Mesmo nome#tag em contas diferentes: avisa (o app não escolhe uma em silêncio).
   const matching = (hits ?? []).filter((h) => !tag || h.tag.startsWith(tag));
-  const shown = matching.filter((h) => !moderation.hides(h.author));
-  const hiddenCount = matching.length - shown.length;
+  const valid = matching.filter((h) => !orphans.has(h.author));
+  const shown = valid.filter((h) => !moderation.hides(h.author));
+  const hiddenCount = valid.length - shown.length;
   // Primeiro quem é contato ou é seguido (a lista de quem os outros seguem não é pública, então não dá para usar "seguido por quem você segue").
   const known = (root: string) => Number(!!contacts.find((c) => c.root === root)) + Number(follows.some((f) => f.root === root));
   const ordered = [...shown].sort((a, b) => known(b.author) - known(a.author));
@@ -110,10 +115,10 @@ export default function SearchScreen() {
             <Pressable
               key={c.root}
               accessibilityRole="button"
-              accessibilityLabel={`Conversa com ${c.name}`}
-              onPress={() => router.push({ pathname: '/chat/[root]', params: { root: c.root } })}
+              accessibilityLabel={`Perfil de ${c.name}`}
+              onPress={() => router.push({ pathname: '/u/[author]', params: { author: c.root } })}
               style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[2], opacity: pressed ? 0.7 : 1 })}>
-              <Avatar name={c.name} size={36} />
+              <ContactAvatar root={c.root} name={c.name} />
               <View style={{ flex: 1 }}>
                 <Text variant="bodyStrong" numberOfLines={1}>
                   {c.name}
@@ -135,9 +140,7 @@ export default function SearchScreen() {
         </Text>
       ) : null}
       {busy ? (
-        <Text variant="caption" tone="muted">
-          Buscando na rede… (pelo Tor pode levar alguns segundos)
-        </Text>
+        <NetLoader label={`Procurando "${name}" nos supernós…`} detail="pelo Tor pode levar alguns segundos" />
       ) : null}
       {error ? (
         <Card>
@@ -154,6 +157,11 @@ export default function SearchScreen() {
           <Text tone="secondary">Ninguém com o nome "{name}"{tag ? `#${tag}` : ''}.</Text>
         </Card>
       ) : null}
+      {matching.length > valid.length ? (
+        <Text variant="caption" tone="muted">
+          {matching.length - valid.length} nome(s) sem perfil válido na rede (ocultos).
+        </Text>
+      ) : null}
       {hiddenCount > 0 ? (
         <Text variant="caption" tone="muted">
           {hiddenCount} resultado(s) oculto(s) (silenciados ou bloqueados).
@@ -165,7 +173,7 @@ export default function SearchScreen() {
             Na rede · {ordered.length}
           </Text>
           {ordered.map((h) => (
-            <HitRow key={h.author} hit={h} dup={dupTags.has(h.tag)} isContact={!!contacts.find((c) => c.root === h.author)} isFollowing={follows.some((f) => f.root === h.author)} />
+            <HitRow key={h.author} hit={h} onMissing={markOrphan} dup={dupTags.has(h.tag)} isContact={!!contacts.find((c) => c.root === h.author)} isFollowing={follows.some((f) => f.root === h.author)} />
           ))}
         </Card>
       ) : null}
@@ -173,19 +181,13 @@ export default function SearchScreen() {
   );
 }
 
-function HitRow({ hit, dup, isContact, isFollowing }: { hit: Hit; dup: boolean; isContact: boolean; isFollowing: boolean }) {
-  const [p, setP] = useState<OtherProfile | null>(null);
+function HitRow({ hit, dup, isContact, isFollowing, onMissing }: { hit: Hit; dup: boolean; isContact: boolean; isFollowing: boolean; onMissing: (author: string) => void }) {
+  const a = useAuthor(hit.author, hit.name);
   useEffect(() => {
-    let alive = true;
-    fetchProfile(hit.author)
-      .then((x) => alive && setP(x))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [hit.author]);
-  const photo = usePhoto(p?.photo);
-  const title = p?.display || hit.name;
+    if (a.state === 'missing') onMissing(hit.author);
+  }, [a.state, hit.author, onMissing]);
+  const photo = usePhoto(a.photo || null);
+  const title = a.state === 'ok' ? a.title : hit.name;
   return (
     <Pressable
       accessibilityRole="button"
@@ -206,4 +208,11 @@ function HitRow({ hit, dup, isContact, isFollowing }: { hit: Hit; dup: boolean; 
       </View>
     </Pressable>
   );
+}
+
+/** Foto do contato, se ele tiver perfil público (do cache; busca na rede só se faltar). */
+function ContactAvatar({ root, name }: { root: string; name: string }) {
+  const a = useAuthor(root, name);
+  const photo = usePhoto(a.photo || null);
+  return <Avatar name={name} size={36} uri={photo} />;
 }

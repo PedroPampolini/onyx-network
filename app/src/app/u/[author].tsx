@@ -3,24 +3,30 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { fingerprint } from '../../../modules/onyx-tor';
-import { Avatar, Button, Card, IconButton, Screen, Text, space } from '../../design-system';
+import { Avatar, Button, Card, IconButton, InlineLoader, NetLoader, Screen, Text, space } from '../../design-system';
 import { contactsStore, useContacts } from '../../features/contacts/useContacts';
 import { feedStore, usePosts } from '../../features/feed/feed';
 import { PostCard } from '../../features/feed/PostCard';
 import { followsStore, useIsFollowing } from '../../features/follows/follows';
 import { moderation, useModeration } from '../../features/moderation/moderation';
 import { useIdentity } from '../../features/identity/identityStore';
-import { fetchCard, fetchProfile, usePhoto, type OtherProfile } from '../../features/profile/profileStore';
+import { fg } from '../../features/net/activity';
+import { cachedProfile, fetchCard, fetchProfile, fetchPhoto, usePhoto, type OtherProfile } from '../../features/profile/profileStore';
 
 /**
  * Perfil público de alguém (Fase 5a). `dup=1`: a busca achou outra conta com o mesmo nome#tag — o app não
  * escolhe uma em silêncio; a impressão digital (ou o QR em pessoa) é o que diferencia.
  */
 export default function PublicProfileScreen() {
-  const { author, dup } = useLocalSearchParams<{ author: string; dup?: string }>();
+  const { author, dup, from } = useLocalSearchParams<{ author: string; dup?: string; from?: string }>();
+  // Veio da própria conversa (toque no nome lá em cima): voltar para ela, em vez de empilhar outra igual.
+  const openChat = () => (from === 'chat' && router.canGoBack() ? router.back() : router.push({ pathname: '/chat/[root]', params: { root: author } }));
   const identity = useIdentity();
   const contacts = useContacts();
-  const [p, setP] = useState<OtherProfile | null | undefined>(undefined);
+  // Mostra na hora o que já está em cache (o feed adianta perfis com a rede ociosa) e atualiza pela rede.
+  const [p, setP] = useState<OtherProfile | null | undefined>(() => cachedProfile(author) ?? undefined);
+  const [step, setStep] = useState(0);
+  const [postsLoading, setPostsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const photo = usePhoto(p?.photo);
@@ -32,16 +38,28 @@ export default function PublicProfileScreen() {
   const posts = usePosts(() => feedStore.byAuthor(author, 50), [author]);
   // Quem não é seguido (nem sou eu): busca os posts recentes direto da rede ao abrir o perfil.
   useEffect(() => {
-    if (!following && author !== identity.root) feedStore.loadAuthor(author).catch(() => {});
+    if (following || author === identity.root) return;
+    setPostsLoading(true);
+    fg(feedStore.loadAuthor(author))
+      .catch(() => {})
+      .finally(() => setPostsLoading(false));
   }, [author, following, identity.root]);
 
   const load = useCallback(
     (force = false) => {
       setError(null);
-      fetchProfile(author, force)
+      setStep(0);
+      fg(async () => {
+        const x = await fetchProfile(author, force);
+        if (x?.photo) {
+          setStep(1);
+          await fetchPhoto(x.photo).catch(() => null);
+        }
+        return x;
+      })
         .then(setP)
         .catch((e) => {
-          setP(null);
+          setP((old) => old ?? null);
           setError(e instanceof Error ? e.message : String(e));
         });
     },
@@ -76,17 +94,23 @@ export default function PublicProfileScreen() {
   return (
     <Screen header={header}>
       {p === undefined ? (
-        <Text variant="caption" tone="muted">
-          Buscando o perfil na rede…
-        </Text>
+        <NetLoader steps={['Procurando os supernós responsáveis e lendo o perfil', 'Baixando a foto']} step={step} />
       ) : p === null ? (
-        <Card>
-          <Text variant="bodyStrong">Perfil não encontrado</Text>
-          <Text variant="caption" tone="secondary">
-            {error ?? 'Nenhum supernó responsável tem um perfil válido dessa pessoa.'}
-          </Text>
-          <Button label="Tentar de novo" variant="secondary" onPress={() => load(true)} />
-        </Card>
+        <>
+          <Card>
+            <Text variant="bodyStrong">{existing ? existing.name : 'Perfil não encontrado'}</Text>
+            <Text variant="caption" tone="secondary">
+              {error ?? (existing ? 'Essa pessoa é seu contato, mas não tem perfil público na rede.' : 'Nenhum supernó responsável tem um perfil válido dessa pessoa.')}
+            </Text>
+            <Text variant="mono" tone="muted">
+              {fingerprint(author)}
+            </Text>
+            <Button label="Tentar de novo" variant="secondary" onPress={() => load(true)} />
+          </Card>
+          {existing && existing.status !== 'blocked' ? (
+            <Button label="Abrir conversa" icon="chat" onPress={openChat} />
+          ) : null}
+        </>
       ) : (
         <>
           <Card>
@@ -155,7 +179,7 @@ export default function PublicProfileScreen() {
               Você bloqueou essa pessoa.
             </Text>
           ) : existing ? (
-            <Button label="Abrir conversa" icon="chat" onPress={() => router.push({ pathname: '/chat/[root]', params: { root: author } })} />
+            <Button label="Abrir conversa" icon="chat" onPress={openChat} />
           ) : (
             <Button label={busy ? 'Buscando endereço…' : 'Conversar'} icon="chat" disabled={busy} onPress={talk} />
           )}
@@ -169,16 +193,17 @@ export default function PublicProfileScreen() {
             {new Date(p.ts).toLocaleDateString('pt-BR')}
           </Text>
 
-          <Text variant="label" tone="secondary">
-            Posts
-          </Text>
-          {posts === null ? (
-            <Text variant="caption" tone="muted">
-              Carregando…
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
+            <Text variant="label" tone="secondary" style={{ flex: 1 }}>
+              Posts
             </Text>
+            {postsLoading && posts?.length ? <InlineLoader label="atualizando" /> : null}
+          </View>
+          {posts === null || (postsLoading && posts.length === 0) ? (
+            <NetLoader steps={['Procurando o log nos supernós', 'Conferindo a corrente de posts']} step={posts === null ? 0 : 1} />
           ) : posts.length === 0 ? (
             <Text variant="caption" tone="muted">
-              Nenhum post (ou ainda buscando na rede).
+              Nenhum post.
             </Text>
           ) : muted ? (
             <Text variant="caption" tone="muted">

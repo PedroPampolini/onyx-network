@@ -20,6 +20,8 @@ type Props = {
   contentContainerStyle?: ScrollViewProps['contentContainerStyle'];
   /** "Puxar para atualizar" (só com scroll). */
   refreshControl?: ScrollViewProps['refreshControl'];
+  /** Rolagem (só com scroll): para adiantar o que vem logo abaixo. */
+  onScroll?: ScrollViewProps['onScroll'];
 };
 
 /**
@@ -27,7 +29,7 @@ type Props = {
  * desenha sob as barras do sistema, então TODA tela deve usar <Screen> para
  * respeitar as safe areas de cima e de baixo.
  */
-export function Screen({ children, header, footer, scroll = true, withTabBar, contentContainerStyle, refreshControl }: Props) {
+export function Screen({ children, header, footer, scroll = true, withTabBar, contentContainerStyle, refreshControl, onScroll }: Props) {
   const { color, mode } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -50,6 +52,8 @@ export function Screen({ children, header, footer, scroll = true, withTabBar, co
           style={{ flex: 1 }}
           keyboardShouldPersistTaps="handled"
           refreshControl={refreshControl}
+          onScroll={onScroll}
+          scrollEventThrottle={onScroll ? 250 : undefined}
           contentContainerStyle={[{ paddingHorizontal: 14, paddingBottom: bottomPad, gap: space[3] }, contentContainerStyle]}>
           {children}
         </ScrollView>
