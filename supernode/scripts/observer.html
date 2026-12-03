@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observador da rede</title>
+<style>
+  :root {
+    --bg: #0d0f12; --panel: #15181d; --panel2: #1b1f26; --line: #2a2f38; --text: #e6e8eb; --dim: #8b93a1;
+    --accent: #8ab4ff; --ok: #5cc98b; --warn: #e5b45a; --bad: #ef6b6b; --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, 'Segoe UI', sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+  .dim { color: var(--dim); font-size: 12px; }
+  main { padding: 16px; max-width: 1200px; margin: 0 auto; }
+  .cards { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 150px; }
+  .card .v { font-size: 22px; font-weight: 600; } .card .k { color: var(--dim); font-size: 12px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 14px; min-width: 0; }
+  .box h3 { margin: 0 0 8px; font-size: 13px; color: var(--dim); font-weight: 600; }
+  button, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--dim); font-weight: 500; } td.mono { font-family: var(--mono); font-size: 12px; }
+  .tag { padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  pre { margin: 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; background: #0a0c0f; border-radius: 6px; padding: 8px; min-height: 60px; max-height: 50vh; overflow: auto; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; } .row input { flex: 1; min-width: 200px; font-family: var(--mono); }
+  .tablewrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Observador da rede</h1>
+  <span class="dim" id="sub">carregando…</span>
+  <span style="margin-left:auto" class="dim">só leitura · abrir esta página não consulta a rede (lê o cache)</span>
+</header>
+<main>
+  <div class="cards" id="cards"></div>
+  <div class="box"><h3>Versões</h3><div id="vers" class="row"></div></div>
+  <div class="box"><h3>Saúde de um autor (cabeça nos 3 responsáveis → corrente)</h3>
+    <div class="row"><input id="author" placeholder="chave completa do autor (43 caracteres)" onkeydown="if(event.key==='Enter')author()"><button onclick="author()">Ler</button></div>
+  </div>
+  <div class="box"><h3>Resultado</h3><pre id="out">As ações abaixo fazem consultas pequenas e limitadas à rede (não um broadcast).</pre></div>
+  <div class="box"><h3>Supernós vistos <span class="dim" id="hint"></span></h3><div class="tablewrap" id="nodes"></div></div>
+</main>
+<script>
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const ago = (t, now) => { if (!t) return '—'; const s = Math.round((now - t) / 1000); return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d'; };
+async function api(path, body) { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return r.json(); }
+const out = (t) => (el('out').textContent = t);
+
+async function refresh() {
+  let s; try { s = await api('/api/state'); } catch { el('sub').textContent = 'observador fora do ar'; return; }
+  el('sub').textContent = `${s.direct ? 'cluster local (sem Tor)' : 'pelo Tor'} · ${s.seeds} semente(s) · um passo a cada ${s.every / 1000} s${s.lastStep ? ` · último passo há ${ago(s.lastStep.at, s.now)}: ${s.lastStep.text}` : ''}`;
+  const card = (k, v, extra = '') => `<div class="card"><div class="v">${v}</div><div class="k">${k}${extra}</div></div>`;
+  el('cards').innerHTML =
+    card('tamanho estimado da rede', s.estimate === null ? '—' : '≈ ' + s.estimate, ` <span title="distância até os mais próximos de IDs aleatórios">(${s.samples} amostras)</span>`) +
+    card('supernós já vistos', s.seen) +
+    card('vivos (último teste)', `<span class="ok">${s.alive}</span>`) +
+    card('fora do ar (último teste)', `<span class="${s.dead ? 'bad' : ''}">${s.dead}</span>`) +
+    card('ainda sem teste', s.unchecked) +
+    `<div class="card"><button onclick="step()">Dar um passo agora</button><div class="k" style="margin-top:6px">1 busca + 2 testes de vida</div></div>`;
+  el('vers').innerHTML = Object.entries(s.versions).map(([v, n]) => `<span class="tag">${esc(v)}: ${n}</span>`).join(' ') || '<span class="dim">—</span>';
+  el('hint').textContent = '— "vivo" vem do último teste de vida; "divulgação" pergunta a até 8 supernós se o conhecem';
+  el('nodes').innerHTML = s.nodes.length ? `<table><tr><th>nome</th><th>vivo</th><th>visto pela 1ª vez</th><th>último visto</th><th>último teste</th><th>versão</th><th>endereço</th><th></th></tr>` +
+    s.nodes.map((n) => `<tr><td><b>${esc(n.name)}</b></td><td>${n.alive === null ? '<span class="tag">?</span>' : n.alive ? '<span class="tag ok">sim</span>' : '<span class="tag bad">não</span>'}</td>
+      <td>há ${ago(n.firstSeen, s.now)}</td><td>há ${ago(n.lastSeen, s.now)}</td><td>${n.lastCheck ? 'há ' + ago(n.lastCheck, s.now) : '—'}</td><td>${esc(n.ver)}</td>
+      <td class="mono">${esc(n.addr)}</td><td><button onclick="check('${n.key}','${esc(n.name)}')">testar</button> <button onclick="prop('${n.key}','${esc(n.name)}')">divulgação</button></td></tr>`).join('') + '</table>'
+    : '<p class="dim">Nenhum supernó visto ainda. O primeiro passo pede a lista às sementes.</p>';
+}
+async function step() { out('dando um passo…'); const r = await api('/api/passo', {}); out(r.text || r.error); refresh(); }
+async function check(key, name) { out(`testando ${name}…`); const r = await api('/api/check', { key }); out(r.error ? 'erro: ' + r.error : `${name}: ${r.ok ? 'VIVO (respondeu no endereço, com a chave certa)' : 'NÃO respondeu'}`); refresh(); }
+async function prop(key, name) {
+  out(`perguntando a até 8 supernós se conhecem ${name}…`);
+  const r = await api('/api/divulgacao', { key });
+  if (r.error) return out('erro: ' + r.error);
+  out(`${name}: ${r.know.length} de ${r.asked.length} o conhecem\n\nconhecem:      ${r.know.join(', ') || '—'}\nnão conhecem:  ${r.dontKnow.join(', ') || '—'}\nsem resposta:  ${r.failed.join(', ') || '—'}`);
+}
+async function author() { const a = el('author').value.trim(); if (!a) return; out('lendo pela rede…'); const r = await api('/api/autor', { author: a }); out(r.text); }
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{
+  "name": "onyx-supernode",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Supernó do Onyx: rede de supernós (Kademlia, registros assinados: perfis, nomes, posts, backups) e mailbox; acessível só por .onion",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "setup:tor": "node scripts/setup-tor.mjs",
+    "start": "node --disable-warning=ExperimentalWarning --import tsx src/main.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --import tsx --watch src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "vectors": "node --import tsx scripts/gen-vectors.ts",
+    "cluster": "node --disable-warning=ExperimentalWarning --import tsx scripts/cluster.ts",
+    "painel": "node --disable-warning=ExperimentalWarning --import tsx scripts/panel.ts",
+    "observador": "node --disable-warning=ExperimentalWarning --import tsx scripts/observer.ts"
+  },
+  "dependencies": {
+    "hash-wasm": "4.12.0",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
