@@ -198,6 +198,47 @@ Precisa do APK com a 5a.
 - [ ] **APK antigo × APK novo (baixa prioridade):** com um aparelho no APK novo e o outro num build antigo, chat e
   mailbox continuam funcionando; o antigo só não vê perfil, posts nem busca.
 
+## 11. Feito em 2026-12-02 (skill `testar-app`, Redmi) e o que falta
+
+Relatórios: `test-reports/2026-12-02_22-00-03/` e `test-reports/2026-12-02_23-25-36/` (fora do git).
+
+**Passou** (1 celular, cluster de 6 + supernó de sempre):
+- busca:
+  - inclusive `BRUNO` em maiúsculas;
+  - "Nome: pelo menos 3 caracteres";
+  - "Ninguém com o nome…";
+  - contato na busca abre o perfil;
+- perfil próprio e de outros;
+- seguir e deixar de seguir, inclusive o toque longo com Cancelar;
+- feed: puxar para atualizar (~6 s para 2 pessoas), "Meus posts", abrir o post tocando no texto;
+- publicar e apagar post;
+- curtir e descurtir;
+- responder e apagar resposta;
+- silenciar e reativar;
+- filtro de palavras;
+- editar a bio;
+- no chat, tocar no nome abre o perfil;
+- **fila de envio sem rede (REDE-01, APK `7ceb92cd`):**
+  - o post aparece na hora;
+  - falha em ~37 s e mostra "aguardando rede";
+  - com a rede de volta, envia sozinho em ~25 s.
+
+**Falta testar:**
+- [ ] **APK novo com o "Sem internet"** (commit `de1b948`, build ainda não feito). Com a rede desligada:
+  - o selo mostra "Sem internet";
+  - a fila diz "sem internet: vai assim que a conexão voltar";
+  - ao religar, envia em uns 3 s, sem esperar o intervalo;
+  - a contagem regressiva ("nova tentativa em 9 s… 8 s…") já funciona pelo Metro.
+- [ ] **Seções 1, 2 e 3** (mailbox de amigos, restaurar a frase, backup na rede): precisam dos 2 celulares, e
+  restaurar apaga o aparelho.
+- [ ] **Interação cruzada:** A curte e responde um post de B, e B vê ≈ 1 curtida e a resposta nos próprios posts.
+- [ ] **Tempo da tag no Redmi** (seção 4): calibra a dificuldade.
+- [ ] **Paginação do feed** ("mais posts" ao rolar): precisa de mais de 20 posts no feed.
+- [ ] **Foto grande** (seção 9).
+
+Pendências de código vistas nos testes (contagem de respostas 3→2, feed com 37 s uma vez, órfãos na busca): em
+[fase-5.md → Pendências de desenvolvimento](fase-5.md#pendências-de-desenvolvimento-levantadas-em-2026-12-02).
+
 ## 10. Só no PC (quando quiser)
 - [ ] Rede de supernós pelo Tor com 6 + 1: [fase-5.md → 7. Roteiros de teste → 5.0](fase-5.md#50--rede-de-supernós-pc-tor-real).
 - [ ] Painel: Banco geral, banco por supernó, apagar supernó, resetar cluster, publicar post, apagar post, "ler log".

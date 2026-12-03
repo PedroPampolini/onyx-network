@@ -16,6 +16,7 @@ daqui.
 | 5e | Moderação local (bloquear, silenciar, política do operador) | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0022](decisions/0022-posts-e-feed.md) |
 | 5f | Imagens em posts, só se não pesar | 📋 opcional |
 | — | Mailbox distribuída | pendência (ver fim do documento) |
+| — | Pendências de 2026-12-02 (fila, feed, órfãos, docs) | 📋 [ver lista](#pendências-de-desenvolvimento-levantadas-em-2026-12-02) |
 
 ---
 
@@ -503,6 +504,54 @@ Os roteiros nos celulares serão escritos em cada etapa, como na Fase 4.
    com o primeiro APK da Fase 5.
 
 ---
+
+## Pendências de desenvolvimento (levantadas em 2026-12-02)
+
+Já feito nesse dia (commits `49bb5b0` e `de1b948`):
+- fila de envio: o nativo só assina (`entrySign`) e o app publica em segundo plano;
+- adiantamento com a rede ociosa;
+- loaders por etapa, botão de curtir só com o círculo e marca provisória do app no lugar da foto;
+- "Sem internet" no selo do nó, com a fila enviando quando a internet volta.
+
+O que falta:
+
+1. **Documentar o que foi feito.**
+   - **ADR 0022:** acrescentar:
+     - a fila de envio: assinar sem rede, `logRepublish` com novas tentativas (10 s → 5 min) e envio ao voltar a
+       internet;
+     - o adiantamento (`net/activity`: uma tarefa por vez, só com a rede ociosa; interações e autores dos posts
+       perto da tela; feed a cada ~3 min);
+     - a regra de que as minhas interações vêm do meu log local, e as dos outros, do índice na rede.
+   - **`STATUS.md`:** o cabeçalho ainda diz "Fase 4" (2026-11-26). Atualizar fase, commits e a lista de código
+     (`features/net`, `features/feed/prefetch.ts`, `NodePill`, `AppMark`, `Loading`).
+2. **Posts mais antigos.** A primeira leitura de um autor traz só as 50 entradas mais recentes, e **curtidas e
+   respostas contam nesse limite**: de quem curte muito, quase nenhum post entra.
+   - Opção A: o supernó devolver só os posts ao montar a primeira página.
+   - Opção B: o app pedir mais entradas, de 50 em 50, até ter N posts.
+   - Falta também "carregar mais" ao rolar o perfil, lendo para trás a partir da entrada mais antiga que o app já
+     tem (a corrente confere pelo `prev`).
+3. **Desempenho do feed** (já previsto no ADR 0022): guardar quais são os K supernós de cada autor e pedir as cabeças
+   de vários autores numa chamada (`log.head` em lote). Medir antes e depois com a skill `testar-app` (FEED-01).
+4. **Registros órfãos no supernó.** A busca por `bruno` achou `bruno#046691`, do cluster antigo: o registro `name`
+   sobreviveu (provavelmente no supernó de sempre, que entrou na rede nova), mas o `profile` não existe nos
+   responsáveis.
+   - O app já esconde esse resultado ("N nome(s) sem perfil válido").
+   - Falta o supernó não guardar nem replicar um `name` sem o `profile` correspondente, ou apagá-lo depois de um
+     prazo.
+   - Para o ambiente de teste agora: limpar o banco do supernó de sempre (skill `limpar-ambiente-dev`).
+5. **Investigar:**
+   - **Contagem de respostas caiu de 3 para 2** no post do Bruno depois de reiniciar o app.
+     - Pode ser contagem aproximada: um responsável sem um `ref`, já que o cache em memória zera ao reiniciar.
+     - Ou um `ref` que não foi replicado.
+     - Conferir com `npm run cluster -- snN …` em cada um dos 3 responsáveis por `refs:<hash>`.
+   - **O feed levou 37 s uma vez** para aparecer ao voltar para o Início; nas repetições, 1,6 s. Suspeita: o JS
+     ocupado relendo o log do Bruno (o cursor zerou ao seguir de novo) ou o adiantamento. Medir com o monitor de
+     desempenho do menu de desenvolvimento.
+6. **Pequenos ajustes de UX:**
+   - a contagem de curtidas no card só aparece depois que o adiantamento lê o índice: logo ao abrir o app, os
+     números ainda não aparecem;
+   - no compose, o teclado do MIUI troca "QA" por "Qa" (autocorreção do teclado; avaliar `autoCorrect={false}`
+     no campo do post).
 
 ## Pendência: mailbox distribuída (não fazer agora)
 Hoje a mailbox fica no supernó configurado no app (ADR 0016). Para ela ir para a rede, falta:
