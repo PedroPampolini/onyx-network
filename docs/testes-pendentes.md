@@ -4,9 +4,10 @@ Atualizado em 2026-12-02. Aparelhos: **A = S24+** e **B = Redmi Note 8 Pro**. Os
 forem testados.
 
 ## Antes de começar
-- [ ] **Instalar o APK** da branch `fase-5` nos dois aparelhos. Build `a37f6e98`, disparado em 2026-12-02 a partir
-  do commit `7feb7e5`: https://expo.dev/accounts/pedromendicino/projects/onyx/builds/a37f6e98-bf0a-4b37-88ce-00f90e78454c
-  - O build `100cbff2` está **desatualizado** (sem 5a–5e): não use.
+- [ ] **Instalar o APK** da branch `fase-5` nos dois aparelhos. Build `7ceb92cd`, disparado em 2026-12-02 a partir
+  do commit `49bb5b0` (fila de envio, adiantamento, loaders):
+  https://expo.dev/accounts/pedromendicino/projects/onyx/builds/7ceb92cd-a52d-419e-9e5c-7e103dc3628f
+  - Os builds `a37f6e98` (sem a fila de envio) e `100cbff2` (sem 5a–5e) estão **desatualizados**.
 - [ ] **Começar do zero nos dois:** Configurações → Apps → Onyx → Armazenamento → Limpar dados.
   - O `@username` não existe mais (ADR 0021).
   - Anote as 24 palavras de A, que vão ser usadas no teste 2.
