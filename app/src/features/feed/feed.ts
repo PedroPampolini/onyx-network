@@ -4,6 +4,7 @@ import { OnyxTor, type LogEntry, type PostResult, type Ref } from '../../../modu
 import { followsStore } from '../follows/follows';
 import { identityStore } from '../identity/identityStore';
 import { fg } from '../net/activity';
+import { isOnline, onBackOnline } from '../net/connectivity';
 import { nodeStore } from '../node/nodeStore';
 import { secureDb } from '../storage/secureDb';
 
@@ -137,6 +138,11 @@ async function flush(): Promise<void> {
           me(), ...targets,
         )
       : [];
+    if (isOnline() === false) {
+      // Sem internet: não gasta tentativa; o aviso de volta da conexão dispara o envio.
+      setSend({ sending: false, lastError: 'sem internet', retryAt: 0 });
+      return;
+    }
     setSend({ sending: true });
     try {
       const r = await OnyxTor!.logRepublish([...undone, ...pending].map((x) => x.rec!));
@@ -403,6 +409,14 @@ export const feedStore = {
     bump();
   },
 };
+
+// Internet voltou: manda a fila na hora (o Tor leva alguns segundos para refazer os circuitos).
+onBackOnline(() => {
+  if (sendState.pending) {
+    attempt = 0;
+    scheduleFlush(3_000);
+  }
+});
 
 // Ao ficar pronto (uma vez por execução): sincroniza os meus posts e atualiza o feed.
 let started = false;

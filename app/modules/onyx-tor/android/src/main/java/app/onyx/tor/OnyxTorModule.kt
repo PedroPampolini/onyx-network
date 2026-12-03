@@ -1,12 +1,52 @@
 package app.onyx.tor
 
 import app.onyx.tor.identity.IdentityCard
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class OnyxTorModule : Module() {
   private var node: OnyxNode? = null
+
+  // ---- conectividade do aparelho: o Tor não avisa quando a rede cai; o Android avisa.
+  private var netCallback: ConnectivityManager.NetworkCallback? = null
+  @Volatile private var lastOnline: Boolean? = null
+
+  private fun connectivity(): ConnectivityManager? =
+    appContext.reactContext?.applicationContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+  private fun isOnlineNow(): Boolean {
+    val cm = connectivity() ?: return true
+    val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) } ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+  }
+
+  private fun publishConnectivity() {
+    val now = isOnlineNow()
+    if (now == lastOnline) return
+    lastOnline = now
+    sendEvent("onConnectivity", mapOf("online" to now))
+  }
+
+  private fun watchConnectivity() {
+    val cm = connectivity() ?: return
+    if (netCallback != null) return
+    val cb = object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) = publishConnectivity()
+      override fun onLost(network: Network) = publishConnectivity()
+      override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = publishConnectivity()
+    }
+    try {
+      cm.registerDefaultNetworkCallback(cb)
+      netCallback = cb
+    } catch (_: Exception) {
+      // sem permissão/serviço: o app segue como antes (sem o aviso de "sem internet")
+    }
+  }
 
   private fun requireNode(): OnyxNode {
     node?.let { return it }
@@ -17,7 +57,16 @@ class OnyxTorModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("OnyxTor")
 
-    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onStored", "onQueued", "onE2ee", "onFrame", "onLog", "onTagProgress")
+    Events("onStatus", "onMessage", "onDelivery", "onPeer", "onSendFailed", "onStored", "onQueued", "onE2ee", "onFrame", "onLog", "onTagProgress", "onConnectivity")
+
+    OnCreate { watchConnectivity() }
+    OnDestroy {
+      netCallback?.let { cb -> try { connectivity()?.unregisterNetworkCallback(cb) } catch (_: Exception) {} }
+      netCallback = null
+    }
+
+    /** O aparelho tem internet agora? (Wi-Fi ou dados). Mudanças chegam pelo evento onConnectivity. */
+    Function("isOnline") { isOnlineNow() }
 
     // ---------------------------------------------------------- identidade
 

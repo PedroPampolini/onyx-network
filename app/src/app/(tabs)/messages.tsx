@@ -7,7 +7,6 @@ import {
   Card,
   Divider,
   IconButton,
-  Pill,
   Screen,
   ScreenHeader,
   Text,
@@ -19,6 +18,7 @@ import { confirmRemoveContact } from '../../features/contacts/removeContact';
 import { useContacts, type Contact } from '../../features/contacts/useContacts';
 import { useMyProfile } from '../../features/profile/profileStore';
 import { useOnyxNode } from '../../features/node/useOnyxNode';
+import { NodePill } from '../../features/node/NodePill';
 
 const PEER_LABEL: Record<string, string> = {
   connecting: 'conectando…',
@@ -90,7 +90,7 @@ export default function ConversationsScreen() {
       ) : null}
 
       <View style={{ alignItems: 'flex-start' }}>
-        <Pill label={node.state.status === 'ready' ? 'Nó ativo' : `Nó: ${node.state.status}`} dot dotActive={node.state.status === 'ready'} />
+        <NodePill notReadyLabel={(s) => `Nó: ${s}`} />
       </View>
     </Screen>
   );

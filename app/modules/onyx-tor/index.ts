@@ -107,6 +107,8 @@ export type PublicProfile = { name: string; display: string; bio: string; photo:
 
 type OnyxTorEvents = {
   onStatus(state: NodeState): void;
+  /** Internet do aparelho caiu/voltou (APKs antigos não emitem). */
+  onConnectivity(e: { online: boolean }): void;
   onMessage(msg: InboundMessage): void;
   onDelivery(evt: DeliveryEvent): void;
   onPeer(evt: PeerEvent): void;
@@ -206,6 +208,8 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   getRefs(to: string): Promise<Ref[]>;
   /** Lê o log de um autor a partir de `fromSeq`, com a corrente conferida. Lança erro se o log foi adulterado. */
   logRead(author: string, fromSeq: number, knownHash: string, max: number): Promise<LogRead>;
+  /** O aparelho tem internet agora? (APKs antigos não têm esta função.) */
+  isOnline?(): boolean;
   /** Chave hex do banco SQLCipher (gerada e guardada no Keystore). */
   databaseKey(): string;
   parseCard(text: string): Promise<VerifiedCard>;

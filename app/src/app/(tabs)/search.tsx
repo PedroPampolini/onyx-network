@@ -2,11 +2,11 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
-import { Avatar, Button, Card, IconButton, NetLoader, Pill, Screen, ScreenHeader, Text, radius, space, typeScale, useTheme } from '../../design-system';
+import { Avatar, Button, Card, IconButton, NetLoader, Screen, ScreenHeader, Text, radius, space, typeScale, useTheme } from '../../design-system';
 import { useContacts } from '../../features/contacts/useContacts';
 import { useFollows } from '../../features/follows/follows';
 import { moderation, useModeration } from '../../features/moderation/moderation';
-import { useOnyxNode } from '../../features/node/useOnyxNode';
+import { NodePill } from '../../features/node/NodePill';
 import { fg } from '../../features/net/activity';
 import { nameProblem, normalizeName, searchNames, useAuthor, usePhoto, type Hit } from '../../features/profile/profileStore';
 
@@ -19,7 +19,6 @@ export default function SearchScreen() {
   const contacts = useContacts();
   const follows = useFollows();
   useModeration();
-  const node = useOnyxNode();
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [hits, setHits] = useState<Hit[] | null>(null);
@@ -67,7 +66,7 @@ export default function SearchScreen() {
   const dupTags = new Set(shown.map((h) => h.tag).filter((t, i, a) => a.indexOf(t) !== i));
 
   return (
-    <Screen withTabBar header={<ScreenHeader title="Buscar" right={<Pill label={node.state.status === 'ready' ? 'rede' : 'conectando…'} dot dotActive={node.state.status === 'ready'} />} />}>
+    <Screen withTabBar header={<ScreenHeader title="Buscar" right={<NodePill readyLabel="rede" notReadyLabel={() => 'conectando…'} />} />}>
       <View
         style={{
           flexDirection: 'row',

@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
-import { Button, Card, IconButton, InlineLoader, NetLoader, Pill, Screen, ScreenHeader, SegmentedTabs, Text, space } from '../../design-system';
+import { Button, Card, IconButton, InlineLoader, NetLoader, Screen, ScreenHeader, SegmentedTabs, Text, space } from '../../design-system';
 import { feedStore, usePosts, useSendState, type Post } from '../../features/feed/feed';
 import { PostCard } from '../../features/feed/PostCard';
 import { markFeedRefreshed, prefetchPosts, startFeedPrefetch } from '../../features/feed/prefetch';
@@ -10,7 +10,8 @@ import { useFollows } from '../../features/follows/follows';
 import { useIdentity } from '../../features/identity/identityStore';
 import { moderation, useModeration } from '../../features/moderation/moderation';
 import { fg } from '../../features/net/activity';
-import { useOnyxNode } from '../../features/node/useOnyxNode';
+import { useOnline } from '../../features/net/connectivity';
+import { NodePill } from '../../features/node/NodePill';
 
 const PAGE = 20;
 
@@ -21,11 +22,9 @@ const PAGE = 20;
  */
 export default function FeedScreen() {
   const [tab, setTab] = useState<'following' | 'mine'>('following');
-  const node = useOnyxNode();
   const identity = useIdentity();
   const follows = useFollows();
   const send = useSendState();
-  const nodeActive = node.state.status === 'ready';
   const [refreshing, setRefreshing] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -86,7 +85,15 @@ export default function FeedScreen() {
     }
   };
 
-  const retryIn = send.retryAt ? Math.max(0, Math.round((send.retryAt - Date.now()) / 1000)) : 0;
+  // Contagem regressiva até a próxima tentativa da fila (atualiza a cada segundo só enquanto há tentativa marcada).
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!send.retryAt || send.sending) return;
+    const t = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(t);
+  }, [send.retryAt, send.sending]);
+  const retryIn = send.retryAt ? Math.max(0, Math.ceil((send.retryAt - now) / 1000)) : 0;
+  const online = useOnline();
 
   return (
     <Screen
@@ -99,7 +106,7 @@ export default function FeedScreen() {
             wordmark
             right={
               <>
-                <Pill label={nodeActive ? 'Nó ativo' : 'Nó offline'} dot dotActive={nodeActive} />
+                <NodePill />
                 <IconButton icon="search" accessibilityLabel="Buscar" onPress={() => router.push('/search')} />
               </>
             }
@@ -130,7 +137,13 @@ export default function FeedScreen() {
           ) : (
             <Text variant="caption" tone="muted" style={{ paddingHorizontal: space[2] }}>
               {send.pending} item(ns) na fila de envio
-              {send.lastError ? ` · nova tentativa em ${retryIn} s · toque para tentar agora` : ''}
+              {online === false
+                ? ' · sem internet: vai assim que a conexão voltar'
+                : send.lastError
+                  ? retryIn > 0
+                    ? ` · nova tentativa em ${retryIn} s · toque para tentar agora`
+                    : ' · tentando de novo…'
+                  : ''}
             </Text>
           )}
         </Pressable>

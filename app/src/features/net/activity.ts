@@ -1,4 +1,5 @@
 import { nodeStore } from '../node/nodeStore';
+import { isOnline } from './connectivity';
 
 /**
  * Uso da rede (Tor) pelo app, para aproveitar a ociosidade.
@@ -65,7 +66,7 @@ function kick() {
 async function step() {
   if (running || !queue.length) return;
   if (inFlight > 0 || Date.now() - lastFg < IDLE_AFTER_MS) return kick();
-  if (nodeStore.getSnapshot().state.status !== 'ready') {
+  if (nodeStore.getSnapshot().state.status !== 'ready' || isOnline() === false) {
     timer = setTimeout(() => {
       timer = null;
       void step();
