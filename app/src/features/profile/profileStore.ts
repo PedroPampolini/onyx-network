@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { OnyxTor, type PublicProfile } from '../../../modules/onyx-tor';
 import { followsStore } from '../follows/follows';
+import { recovery } from '../identity/recovery';
 import { nodeStore } from '../node/nodeStore';
 
 /**
@@ -97,14 +98,49 @@ export async function publishProfile(p: ProfileInput) {
   return r;
 }
 
-// Republica ao ficar pronto (uma vez por execução): mantém as réplicas e o cartão (endereço) atualizados.
+/**
+ * Sem perfil neste aparelho (ex.: acabou de restaurar a frase): busca o MEU perfil na rede e guarda perfil + tag aqui,
+ * sem refazer a prova de trabalho. Falhou (rede ainda fraca)? Tenta de novo em 1 min, até 5 vezes.
+ */
+let recoverTries = 0;
+async function recoverMine() {
+  if (typeof OnyxTor?.recoverMyProfile !== 'function') {
+    recovery.report('profile', 'none', 'este APK não recupera o perfil');
+    return;
+  }
+  recovery.report('profile', 'run');
+  try {
+    const r = await OnyxTor.recoverMyProfile();
+    refresh();
+    if (!r) {
+      recovery.report('profile', 'none', 'nenhum perfil público na rede');
+      return;
+    }
+    if (r.photo) await fetchPhoto(r.photo).catch(() => null);
+    if (r.recovered) nodeStore.log(`perfil: ${r.name}#${r.tag} recuperado da rede`);
+    recovery.report('profile', 'ok', `${r.name}#${r.tag}`);
+  } catch (e) {
+    nodeStore.log(`perfil: não deu para recuperar agora (${errText(e)})`);
+    if (++recoverTries < 5) {
+      recovery.report('profile', 'fail', 'a rede não respondeu; tentando de novo em 1 min');
+      setTimeout(() => recoverMine().catch(() => {}), 60_000);
+    } else recovery.report('profile', 'fail', errText(e));
+  }
+}
+
+// Ao ficar pronto (uma vez por execução): recupera o perfil se não houver; senão republica (mantém as réplicas e o
+// cartão/endereço atualizados).
 let republished = false;
 if (OnyxTor && hasNet()) {
   OnyxTor.addListener('onStatus', (st) => {
     if (st.status !== 'ready' || republished) return;
     const p = read().profile;
-    if (!p) return;
     republished = true;
+    if (!p) {
+      recoverMine().catch(() => {});
+      return;
+    }
+    recovery.report('profile', 'ok', `${p.name}#${p.tag}`);
     setTimeout(() => {
       publishProfile({ name: p.name, display: p.display, bio: p.bio, photo: p.photo }).catch((e) => {
         republished = false;

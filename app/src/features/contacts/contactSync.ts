@@ -1,5 +1,6 @@
 import { OnyxTor } from '../../../modules/onyx-tor';
 import { followsStore, type Follow } from '../follows/follows';
+import { recovery } from '../identity/recovery';
 import { nodeStore } from '../node/nodeStore';
 import { rpc, supernode } from '../supernode/supernode';
 import { contactsStore, type Contact } from './useContacts';
@@ -59,6 +60,7 @@ function restoreOnce(): Promise<boolean> {
   if (restored) return Promise.resolve(true);
   if (!restoring) {
     restoring = (async () => {
+      recovery.report('backup', 'run');
       const found: { blob: string; ts: number; where: string }[] = [];
       const errors: string[] = [];
       if (hasNet() && !read.net) {
@@ -84,6 +86,8 @@ function restoreOnce(): Promise<boolean> {
       }
       if (!read.net && !read.old) throw new Error(errors.join('; '));
       // Importa todos (só ADICIONA contatos que faltam), do mais novo para o mais antigo.
+      let contacts = 0;
+      let follows = 0;
       for (const b of found.sort((a, z) => z.ts - a.ts)) {
         const plain = await OnyxTor!.openBackup(b.blob);
         if (plain == null) {
@@ -95,13 +99,18 @@ function restoreOnce(): Promise<boolean> {
         if (n) nodeStore.log(`backup: ${n} contato(s) restaurado(s) de ${b.where}`);
         const nf = await followsStore.importBackup(Array.isArray(snap.follows) ? snap.follows : []);
         if (nf) nodeStore.log(`backup: voltou a seguir ${nf} perfil(is)`);
+        contacts += n;
+        follows += nf;
       }
+      if (!found.length) recovery.report('backup', 'none', 'nenhum backup na rede');
+      else recovery.report('backup', 'ok', `${contacts} contato(s) · seguindo ${follows}`);
       // Só dá por lido quando os dois lados responderam (ou não há rede neste APK): senão tenta de novo depois.
       restored = read.old && (read.net || !hasNet());
       return true;
     })()
       .catch((e) => {
         nodeStore.log(`backup: não deu para ler agora (${errText(e)})`);
+        recovery.report('backup', 'fail', 'a rede não respondeu; tentando de novo em 1 min');
         return false;
       })
       .finally(() => {

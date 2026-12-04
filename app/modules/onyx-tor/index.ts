@@ -182,6 +182,11 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
     photoMime: string | null,
   ): Promise<{ nodes: string[]; failed: string[]; name: string; tag: string; photo: string }>;
   getProfile(author: string): Promise<(PublicProfile & { author: string; nodes: string[] }) | null>;
+  /**
+   * Depois de restaurar a frase: lê o MEU perfil na rede e guarda perfil + tag neste aparelho (null = não há).
+   * `recovered` = veio da rede agora (false = o aparelho já tinha). APKs antigos não têm esta função.
+   */
+  recoverMyProfile?(): Promise<(PublicProfile & { recovered: boolean }) | null>;
   /** Busca exata por nome normalizado; só volta quem tem a prova da tag válida. */
   searchName(name: string): Promise<{ name: string; tag: string; author: string; ts: number }[]>;
   /** Cartão do autor publicado na rede (para "Conversar"). */

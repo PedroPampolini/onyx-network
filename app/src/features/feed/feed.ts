@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { OnyxTor, type LogEntry, type PostResult, type Ref } from '../../../modules/onyx-tor';
 import { followsStore } from '../follows/follows';
 import { identityStore } from '../identity/identityStore';
+import { recovery } from '../identity/recovery';
 import { fg } from '../net/activity';
 import { isOnline, onBackOnline } from '../net/connectivity';
 import { nodeStore } from '../node/nodeStore';
@@ -282,13 +283,22 @@ export const feedStore = {
     const db = await secureDb();
     const mine = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM posts WHERE author = ?', me());
     if (!mine?.n) {
-      const r = await OnyxTor.logRead(me(), 1, '', 1000).catch(() => null);
+      recovery.report('posts', 'run');
+      let r: Awaited<ReturnType<NonNullable<typeof OnyxTor>['logRead']>> | null;
+      try {
+        r = await OnyxTor.logRead(me(), 1, '', 1000);
+      } catch (e) {
+        recovery.report('posts', 'fail', 'a rede não respondeu; tentando de novo em 1 min');
+        throw e;
+      }
+      const posts = r?.entries.filter((e) => e.kind === 'post' && !e.deleted).length ?? 0;
       if (r?.entries.length) {
         await applyEntries(me(), r.entries);
-        nodeStore.log(`posts: ${r.entries.filter((e) => e.kind === 'post' && !e.deleted).length} post(s) meus recuperados da rede`);
+        nodeStore.log(`posts: ${posts} post(s) meus recuperados da rede`);
         bump();
       }
-    }
+      recovery.report('posts', r?.entries.length ? 'ok' : 'none', r?.entries.length ? `${posts} post(s)` : 'nenhum post na rede');
+    } else recovery.report('posts', 'ok', `${mine.n} entrada(s) neste aparelho`);
     await exclusive(async () => {
       const recs = await db.getAllAsync<{ rec: string }>('SELECT rec FROM posts WHERE author = ? AND rec IS NOT NULL ORDER BY seq', me());
       if (!recs.length) return;
@@ -423,11 +433,17 @@ if (OnyxTor && hasNet()) {
       return;
     }
     started = true;
-    setTimeout(() => {
+    let tries = 0;
+    const sync = () =>
       feedStore
         .syncMine()
-        .catch((e) => nodeStore.log(`posts: não deu para sincronizar agora (${errText(e)})`))
+        .catch((e) => {
+          nodeStore.log(`posts: não deu para sincronizar agora (${errText(e)})`);
+          if (++tries < 5) setTimeout(sync, 60_000); // ex.: aparelho restaurado com a rede ainda fraca
+        })
         .finally(() => flush().catch(() => {}));
+    setTimeout(() => {
+      sync();
       feedStore.refresh().catch(() => {});
     }, 8_000);
   });

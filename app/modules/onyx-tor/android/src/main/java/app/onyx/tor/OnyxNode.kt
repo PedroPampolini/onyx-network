@@ -491,6 +491,30 @@ internal class OnyxNode(
     return l.rec.getJSONObject("body").toMap() + mapOf("author" to author, "ts" to l.rec.getLong("ts"), "nodes" to l.from)
   }
 
+  /**
+   * Aparelho restaurado pela frase: o cofre local começa vazio, mas o meu perfil continua na rede (assinado pela
+   * minha raiz, com a prova da tag). Lê, confere e guarda o perfil e a tag, sem refazer a prova de trabalho.
+   * null = não há perfil meu na rede. Se este aparelho já tem um perfil, devolve o local e não vai à rede.
+   */
+  fun recoverMyProfile(): Map<String, Any?>? {
+    myProfile()?.let { return it + ("recovered" to false) }
+    val author = myRoot()
+    val l = requireNet().profile(author) ?: return null
+    val body = l.rec.getJSONObject("body")
+    val name = body.optString("name")
+    val tag = body.optString("tag")
+    val nonce = body.optString("nonce")
+    // O NetClient já confere assinatura e prova; aqui confere de novo que é MEU e do nome que vou guardar.
+    check(l.rec.optString("author") == author && app.onyx.tor.net.Tag.isValidName(name) && app.onyx.tor.net.Tag.verify(author, name, nonce, tag)) {
+      "o perfil na rede não confere com esta identidade"
+    }
+    vault.put(tagKey(name), "$nonce|$tag")
+    val saved = org.json.JSONObject(body.toString()).put("ts", l.rec.getLong("ts"))
+    vault.put(profileKey(), saved.toString())
+    log("perfil recuperado da rede: $name#$tag (${l.from.joinToString()})")
+    return saved.toMap() + ("recovered" to true)
+  }
+
   fun searchName(name: String): List<Map<String, Any>> =
     requireNet().searchName(name).map { mapOf("name" to it.name, "tag" to it.tag, "author" to it.author, "ts" to it.ts) }
 
