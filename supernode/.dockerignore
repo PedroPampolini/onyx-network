@@ -1,0 +1,11 @@
+# Nada de chaves, bancos, clusters ou binários do Windows dentro da imagem.
+node_modules
+data
+cluster
+observer
+tor-bin
+chaves
+.env
+.env.*
+*.log
+test

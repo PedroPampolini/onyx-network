@@ -161,6 +161,7 @@ npm start
 - Para apontar o app para o seu supernó ou cluster local, crie `app/supernode.local.json` com
   `{ "seeds": ["<onion>", …] }` (o arquivo não vai para o git).
 - Cluster local com vários supernós e painel: `npm run cluster -- up 6` e `npm run painel`, dentro de `supernode/`.
+- Supernó em produção (Docker, VPS gratuita, healthcheck): [docs/supernode-deploy.md](docs/supernode-deploy.md).
 - Passo a passo completo (APK de desenvolvimento pelo EAS, celulares reais, testes):
   [docs/desenvolvimento.md](docs/desenvolvimento.md).
 

@@ -17,7 +17,9 @@
     "vectors": "node --import tsx scripts/gen-vectors.ts",
     "cluster": "node --disable-warning=ExperimentalWarning --import tsx scripts/cluster.ts",
     "painel": "node --disable-warning=ExperimentalWarning --import tsx scripts/panel.ts",
-    "observador": "node --disable-warning=ExperimentalWarning --import tsx scripts/observer.ts"
+    "observador": "node --disable-warning=ExperimentalWarning --import tsx scripts/observer.ts",
+    "create-supernode": "node --disable-warning=ExperimentalWarning --import tsx scripts/create-supernode.ts",
+    "admin": "node --disable-warning=ExperimentalWarning --import tsx scripts/admin.ts"
   },
   "dependencies": {
     "hash-wasm": "4.12.0",

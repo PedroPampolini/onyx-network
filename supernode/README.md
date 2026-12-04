@@ -60,10 +60,19 @@ tamanho estimado da rede, os supernós vistos e vivos, as versões, a divulgaç�
 - `supernode.db` — registros da rede, tabela de supernós, mailbox, backups, últimos cartões.
 - `tor/hs` — chave do Onion Service (`.onion` fixo).
 
-## Docker (futuro)
-Já previsto: `TOR_MODE=external` + `PORT` fixa; o Tor roda em outro container com
-`HiddenServiceDir`/`HiddenServicePort 80 <supernode>:<PORT>` e compartilha o arquivo `hostname`
-(`TOR_HOSTNAME_FILE`). O código não usa caminhos de Windows fixos.
+## Rodar em produção (Docker)
+```bash
+npm run create-supernode -- vps1 --principal   # pasta pronta em ../onyx-supernodes/vps1 (fora do git)
+# no servidor, dentro da pasta:
+docker compose up -d --build
+```
+O `.onion` e a chave saem na hora; não precisa abrir porta. Passo a passo (VPS gratuita, Oracle, em casa):
+[`../docs/supernode-deploy.md`](../docs/supernode-deploy.md).
+
+- **Healthcheck:** `GET /health` (JSON: nome, versão, `.onion`, tempo no ar, Tor, supernós ativos; nada de usuários)
+  e `GET /` (página curta), na mesma porta do WebSocket, ou seja, em `http://<onion>.onion/health`.
+- **Admin:** `npm run admin -- status|peers|ajuda` (no Docker: `docker compose exec supernode npm run admin -- …`).
+- Também dá para rodar o Tor em outro container: `TOR_MODE=external` + `PORT` fixa + `TOR_HOSTNAME_FILE`.
 
 ## Estrutura
 ```
@@ -72,10 +81,12 @@ src/config.ts          variáveis de ambiente
 src/tor.ts             Tor (spawn/external) e Onion Service
 src/server.ts          WebSocket: handshake + RPC
 src/identity.ts        chaves do supernó
+src/onionKey.ts        chave do .onion gerada antes do Tor (create-supernode)
 src/protocol/          cartão, handshake, crypto (idênticos ao app)
 src/net/               rede de supernós: Kademlia, entrada, registros, replicação, transporte (Tor/direto)
 src/admin.ts           admin local (127.0.0.1 + token)
-scripts/               setup-tor, gen-vectors, cluster, painel
+scripts/               setup-tor, gen-vectors, cluster, painel, admin, create-supernode
+Dockerfile, docker/    imagem (Node 22 + Tor) e entrypoint
 test/                  node:test
 ```
 

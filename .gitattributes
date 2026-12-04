@@ -3,3 +3,5 @@
 *.jpg binary
 *.webp binary
 *.ttf binary
+*.sh text eol=lf
+Dockerfile text eol=lf
