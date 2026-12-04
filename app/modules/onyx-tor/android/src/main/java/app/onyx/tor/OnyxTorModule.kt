@@ -128,6 +128,7 @@ class OnyxTorModule : Module() {
       requireNode().publishProfile(name, display, bio, photo, photoData, photoMime)
     }
     AsyncFunction("getProfile") { author: String -> requireNode().getProfile(author) }
+    AsyncFunction("recoverMyProfile") { requireNode().recoverMyProfile() }
     AsyncFunction("searchName") { name: String -> requireNode().searchName(name) }
     AsyncFunction("getCard") { author: String -> requireNode().getCard(author) }
     AsyncFunction("getBlob") { hash: String -> requireNode().getBlob(hash) }

@@ -12,9 +12,14 @@ import { useEffect } from 'react';
 
 import { ThemeProvider, useTheme } from '../design-system';
 import { identityStore, useIdentity } from '../features/identity/identityStore';
+import { useRecovery } from '../features/identity/recovery';
 import { nodeStore } from '../features/node/nodeStore';
 import '../features/supernode/supernode'; // configura a chave do cartório no nativo o quanto antes
 import '../features/contacts/contactSync'; // backup de contatos e cartões novos via supernó (ADR 0019)
+// Carregados já na abertura (e não só pelas abas): ao restaurar a frase, a tela de recuperação vem antes das abas e
+// estes módulos precisam ouvir o nó ficar pronto para recuperar o perfil e os posts.
+import '../features/profile/profileStore';
+import '../features/feed/feed';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -44,6 +49,7 @@ export default function RootLayout() {
 function RootStack() {
   const { color } = useTheme();
   const identity = useIdentity();
+  const recovering = useRecovery().active;
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(color.background).catch(() => {});
@@ -61,7 +67,10 @@ function RootStack() {
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.background }, animation: 'fade' }}>
-      <Stack.Protected guard={identity.ready}>
+      <Stack.Protected guard={identity.ready && recovering}>
+        <Stack.Screen name="recovering" />
+      </Stack.Protected>
+      <Stack.Protected guard={identity.ready && !recovering}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="chat/[root]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="contacts/add" options={{ animation: 'slide_from_bottom' }} />

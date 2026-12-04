@@ -48,8 +48,8 @@ export default function RestoreIdentityScreen() {
           style={{ minHeight: 140, paddingTop: space[3], textAlignVertical: 'top' }}
         />
         <Text variant="caption" tone="muted">
-          Sua identidade, seu nome#tag e seu endereço voltam iguais. Os contatos voltam do backup cifrado no supernó
-          assim que ele responder. As conversas antigas não voltam.
+          Sua identidade e o seu endereço voltam iguais. Depois, o celular busca na rede o seu perfil e nome#tag, os
+          contatos, quem você segue e os seus posts. As conversas antigas não voltam.
         </Text>
         <Text variant="caption" tone="danger">
           Se esta frase ainda estiver em outro celular, apague o app de lá: os dois usariam o mesmo endereço e as

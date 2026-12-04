@@ -2,6 +2,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { useSyncExternalStore } from 'react';
 
 import { OnyxTor, type IdentityStatus } from '../../../modules/onyx-tor';
+import { recovery } from './recovery';
 
 /**
  * Estado da identidade local (as chaves ficam só no nativo/Keystore).
@@ -69,6 +70,7 @@ export const identityStore = {
     if (!OnyxTor) throw new Error('Módulo nativo indisponível neste build.');
     if (state.exists) await OnyxTor.wipeIdentity();
     await OnyxTor.restoreIdentity(words, name.trim());
+    recovery.begin(); // o app abre na tela "Recuperando sua conta"
     markConfirmed();
     refresh();
   },
@@ -84,6 +86,7 @@ export const identityStore = {
   async wipe() {
     await OnyxTor?.wipeIdentity();
     Storage.removeItemSync(CONFIRMED_KEY);
+    if (recovery.isActive()) recovery.finish();
     refresh();
   },
 };

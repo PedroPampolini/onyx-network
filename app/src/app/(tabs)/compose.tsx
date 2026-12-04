@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { KeyboardAvoidingView } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { KeyboardAvoidingView, type TextInput } from 'react-native';
 
 import { Button, Card, Input, Screen, ScreenHeader, Text, useTheme } from '../../design-system';
 import { feedStore } from '../../features/feed/feed';
@@ -19,6 +19,20 @@ export default function ComposeScreen() {
   const [error, setError] = useState<string | null>(null);
   const ready = node.state.status === 'ready';
   const trimmed = text.trim();
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const canWrite = !!profile;
+
+  // Ao abrir a aba (o "+"), o campo já vem focado e o teclado sobe. A aba fica montada, então é a cada foco.
+  useFocusEffect(
+    useCallback(() => {
+      if (!canWrite) return;
+      const t = setTimeout(() => input.current?.focus(), 150);
+      return () => {
+        clearTimeout(t);
+        input.current?.blur();
+      };
+    }, [canWrite]),
+  );
 
   const publish = async () => {
     setBusy(true);
@@ -48,6 +62,7 @@ export default function ComposeScreen() {
         ) : null}
         <Card>
           <Input
+            ref={input}
             placeholder="O que você quer contar?"
             value={text}
             onChangeText={setText}

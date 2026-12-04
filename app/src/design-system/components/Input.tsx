@@ -1,3 +1,4 @@
+import type { ComponentRef, Ref } from 'react';
 import { TextInput, View, type TextInputProps } from 'react-native';
 
 import { useTheme } from '../ThemeProvider';
@@ -5,6 +6,7 @@ import { radius, space, typeScale } from '../tokens';
 import { Text } from './Text';
 
 type Props = TextInputProps & {
+  ref?: Ref<ComponentRef<typeof TextInput>>;
   /** Rótulo visível acima do campo (também usado como rótulo acessível). */
   label?: string;
   /** Rótulo só para leitores de tela, quando não há rótulo visível. */
