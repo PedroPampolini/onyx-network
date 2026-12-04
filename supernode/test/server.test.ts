@@ -22,7 +22,10 @@ const cards = new Cards(db);
 const mailbox = new Mailbox(db);
 const port = 20000 + Math.floor(Math.random() * 20000);
 const backups = new Backups(db);
-const wss = await startServer({ port, cards, mailbox, backups, myCard: () => nodeCard, myCardEncoded: () => encodeCard(nodeCard), deviceSeed });
+const wss = await startServer({
+  port, cards, mailbox, backups, myCard: () => nodeCard, myCardEncoded: () => encodeCard(nodeCard), deviceSeed,
+  health: () => ({ name: 'Supernó <teste>', version: '9.9.9' }),
+});
 after(() => wss.close());
 
 /** Cliente que faz o handshake como o app (lado I) e expõe rpc(). */
@@ -150,4 +153,24 @@ test('backup: só o dono lê; versão mais antiga é recusada', async () => {
   const stranger = await connect(newIdentity(onion('u')));
   assert.equal((await stranger.rpc('backup.get')).result, null);
   stranger.ws.close();
+});
+
+test('GET /health responde JSON com o estado do supernó (sem dados de usuários)', async () => {
+  const r = await fetch(`http://127.0.0.1:${port}/health`);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type') ?? '', /application\/json/);
+  const j = (await r.json()) as Record<string, unknown>;
+  assert.equal(j.ok, true);
+  assert.equal(j.service, 'onyx-supernode');
+  assert.equal(j.version, '9.9.9');
+});
+
+test('GET / mostra uma página curta; outras rotas e métodos são recusados', async () => {
+  const home = await fetch(`http://127.0.0.1:${port}/`);
+  assert.equal(home.status, 200);
+  const html = await home.text();
+  assert.match(html, /Onyx supernó: <b>ativo<\/b>/);
+  assert.ok(!html.includes('<teste>'), 'o nome é escapado');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/x`)).status, 404);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/health`, { method: 'POST' })).status, 405);
 });

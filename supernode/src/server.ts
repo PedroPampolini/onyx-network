@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import { decodeVerifiedCard, type IdentityCard } from './protocol/card.ts';
@@ -51,14 +53,43 @@ export type ServerDeps = {
   deviceSeed: Uint8Array;
   net?: () => NetworkLike | null;
   stats?: ConnStats;
+  /** Resumo público para GET /health (nada sobre usuários). */
+  health?: () => Record<string, unknown>;
 };
 
+/**
+ * HTTP simples na mesma porta do WebSocket (o .onion aponta para ela):
+ *   GET /        página curta "Onyx supernó: ativo" (abrir no Tor Browser);
+ *   GET /health  JSON para healthcheck (Docker, monitoramento). Só dados do próprio supernó, nunca de usuários.
+ * Qualquer outra coisa: 404. O upgrade para WebSocket continua igual.
+ */
 export function startServer(deps: ServerDeps): Promise<WebSocketServer> {
-  const wss = new WebSocketServer({ host: '127.0.0.1', port: deps.port, maxPayload: MAX_FRAME });
+  const http = createServer((req, res) => {
+    const path = (req.url ?? '/').split('?')[0];
+    const head = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { ...head, allow: 'GET, HEAD' }).end();
+      return;
+    }
+    if (path === '/health') {
+      const body = JSON.stringify({ ok: true, service: 'onyx-supernode', ...(deps.health?.() ?? {}) });
+      res.writeHead(200, { ...head, 'content-type': 'application/json; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
+    if (path === '/') {
+      const name = String(deps.health?.().name ?? 'Onyx supernó').replace(/[<>&"]/g, '');
+      const body = `<!doctype html><meta charset="utf-8"><title>Onyx supernó</title><p>Onyx supernó: <b>ativo</b> (${name}).</p><p>Este endereço é um ponto da rede Onyx. Ele fala com o app, não com navegadores. Estado: <a href="/health">/health</a>.</p>`;
+      res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
+    res.writeHead(404, { ...head, 'content-type': 'text/plain; charset=utf-8' }).end('não encontrado');
+  });
+  const wss = new WebSocketServer({ server: http, maxPayload: MAX_FRAME });
   wss.on('connection', (ws) => new Connection(ws, deps));
+  wss.on('close', () => http.close());
   return new Promise((res, rej) => {
-    wss.once('listening', () => res(wss));
-    wss.once('error', rej);
+    http.once('error', rej);
+    http.listen(deps.port, '127.0.0.1', () => res(wss));
   });
 }
 

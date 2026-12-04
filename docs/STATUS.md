@@ -26,7 +26,7 @@ assinados ou dados cifrados no celular. Testado num Galaxy S24+ e num Redmi Note
 | 4: Mensagens offline | 4a supernó como mailbox, filas duráveis, 4b amigos como mailbox, 4d restaurar com o mesmo endereço | ✅ 4a; 🧪 4b e 4d aguardando teste com 2 celulares · [fase-4.md](fase-4.md) |
 | 5: Rede social | Rede de supernós (Kademlia), backup na rede, `nome#tag`, perfil, seguir, posts, feed, curtidas, respostas, moderação, fila de envio | 🧪 implementada, em teste · [fase-5.md](fase-5.md) |
 | 6: Conta portátil | Vários aparelhos por conta | planejada · [roadmap.md](roadmap.md#fase-6--conta-portátil) |
-| 7: Supernó em produção | Imagem Docker, VPS, busca indexada | planejada |
+| 7: Supernó em produção | Imagem Docker ✅, `create-supernode` ✅, `/health` ✅, supernó numa VPS, busca indexada | em andamento · [supernode-deploy.md](supernode-deploy.md) |
 | 8: Segurança para lançamento | Revisão externa, rotação de chaves, antiabuso, modelo de ameaça | planejada |
 | 9: Publicação | APK nas releases do GitHub ✅ (desde a v0.1.0); F-Droid / Play Store depois | em andamento |
 
@@ -83,7 +83,7 @@ Todas em [decisions/](decisions/README.md) (ADRs 0001–0022). As respostas do p
 da especificação estão nesses ADRs.
 
 ## Pendências técnicas conhecidas
-As do dia a dia (posts antigos, desempenho do feed, órfãos, Docker do supernó, avisos do lint) estão em
+As do dia a dia (posts antigos, desempenho do feed, órfãos, avisos do lint) estão em
 [fase-5.md → Pendências de desenvolvimento](fase-5.md#pendências-de-desenvolvimento-levantadas-em-2026-12-02).
 Antes de produção, também:
 - **Revisão de segurança externa** do handshake (ADR 0011) e da integração libsignal (ADR 0013).
@@ -113,5 +113,5 @@ Antes de produção, também:
    ambiente: skill `limpar-ambiente-dev`.
 2. Subir o supernó: `cd supernode && npm start`. Cluster local: `npm run cluster -- up 6` e `npm run painel`.
 3. Trabalho novo: branch a partir da `main` e pull request.
-4. Próximos passos: terminar os testes da Fase 5, imagem Docker do supernó (para a release funcionar sem o PC) e as
+4. Próximos passos: terminar os testes da Fase 5, subir o supernó principal numa VPS com `npm run create-supernode` (para a release funcionar sem o PC) e as
    pendências da [fase-5.md](fase-5.md#pendências-de-desenvolvimento-levantadas-em-2026-12-02).

@@ -251,6 +251,13 @@ Relatórios: `test-reports/2026-12-02_22-00-03/` e `test-reports/2026-12-02_23-2
 Pendências de código vistas nos testes (contagem de respostas 3→2, feed com 37 s uma vez, órfãos na busca): em
 [fase-5.md → Pendências de desenvolvimento](fase-5.md#pendências-de-desenvolvimento-levantadas-em-2026-12-02).
 
+## 12. Feito em 2026-12-04 (2 celulares, APKs `f213df5a` e `b9e3eb0b`)
+Passou, segundo o teste do proprietário: o roteiro com os dois celulares (mailbox de amigos, perfil e tag, seguir,
+posts e interações cruzadas, backup e restaurar a frase) e a **paginação do feed**.
+- Achado: ao restaurar a frase, o perfil público e o `nome#tag` não voltavam. Corrigido na PR #2 (tela "Recuperando
+  sua conta" + `recoverMyProfile`) e conferido no APK `b9e3eb0b`.
+- Ainda sem número anotado: o tempo da tag no Redmi e a foto grande.
+
 ## 10. Só no PC (quando quiser)
 - [ ] Rede de supernós pelo Tor com 6 + 1: [fase-5.md → 7. Roteiros de teste → 5.0](fase-5.md#50--rede-de-supernós-pc-tor-real).
 - [ ] Painel: Banco geral, banco por supernó, apagar supernó, resetar cluster, publicar post, apagar post, "ler log".

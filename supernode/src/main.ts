@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -19,6 +19,8 @@ import { ConnStats, startServer } from './server.ts';
 import { startTor, type TorHandle } from './tor.ts';
 
 const startedAt = Date.now();
+const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+let torReady = false;
 mkdirSync(config.dataDir, { recursive: true });
 const keys = loadOrCreateKeys(config.dataDir);
 const db = new DatabaseSync(join(config.dataDir, 'supernode.db'));
@@ -39,6 +41,7 @@ setInterval(purge, 60 * 60 * 1000).unref();
 let card: IdentityCard | null = null;
 let cardEncoded = '';
 let network: Network | null = null;
+let tor: TorHandle | null = null;
 
 const server = await startServer({
   port: config.port,
@@ -50,12 +53,22 @@ const server = await startServer({
   deviceSeed: keys.deviceSeed,
   net: () => network,
   stats,
+  health: () => {
+    const peers = network?.peerList() ?? [];
+    return {
+      name: config.nodeName,
+      version: VERSION,
+      onion: tor ? `${tor.onion}.onion` : null,
+      uptimeS: Math.round((Date.now() - startedAt) / 1000),
+      tor: torReady ? 'pronto' : tor ? 'iniciando' : 'desligado',
+      net: { joined: network?.joinedAt != null, active: peers.filter((p) => p.state === 'ativo').length },
+    };
+  },
 });
 const localPort = (server.address() as { port: number }).port;
 log.info(`servidor local em 127.0.0.1:${localPort}`);
 
 const direct = config.netTransport === 'direct';
-let tor: TorHandle | null = null;
 let socksPort = 0;
 let addr: string;
 if (direct) {
@@ -130,6 +143,7 @@ process.on('SIGTERM', shutdown);
 try {
   if (tor) {
     await tor.ready;
+    torReady = true;
     log.info('Onion Service publicado — supernó pronto. (Ctrl+C para sair)');
   }
   network.start();
