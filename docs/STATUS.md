@@ -113,5 +113,6 @@ Antes de produção, também:
    ambiente: skill `limpar-ambiente-dev`.
 2. Subir o supernó: `cd supernode && npm start`. Cluster local: `npm run cluster -- up 6` e `npm run painel`.
 3. Trabalho novo: branch a partir da `main` e pull request.
-4. Próximos passos: terminar os testes da Fase 5, subir o supernó principal numa VPS com `npm run create-supernode` (para a release funcionar sem o PC) e as
+4. Próximos passos: testar a mailbox na rede ([ADR 0023](decisions/0023-mailbox-na-rede.md), seção 13 dos
+   testes), manter pelo menos um supernó sempre ligado (hoje: Raspberry Pi, `npm run create-supernode`) e as
    pendências da [fase-5.md](fase-5.md#pendências-de-desenvolvimento-levantadas-em-2026-12-02).

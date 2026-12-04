@@ -66,17 +66,10 @@ internal class OnyxNode(
   @Volatile private var startedAt = 0L
   @Volatile private var cachedCard: IdentityCard? = null
 
-  /** Chave pública da identidade do supernó (app.json → extra.supernode.registryKey, nome histórico). */
-  @Volatile var registryKey: String? = null
-  /** .onion do supernó (sem sufixo). Junto com registryKey, liga a mailbox (ADR 0016). */
-  @Volatile var supernodeOnion: String? = null
-
-  private val supernodeLink = SupernodeLink({ hub }) {
-    val o = supernodeOnion
-    val k = registryKey
-    if (o != null && k != null) o to k else null
-  }
+  /** RPC autenticado com os supernós da rede que guardam a mailbox (ADR 0023: não existe supernó fixo). */
+  private val supernodeLink = SupernodeLink { hub }
   @Volatile private var mailbox: MailboxService? = null
+  @Volatile private var mailboxNodes: MailboxNodes? = null
 
   /** Filas duráveis (saída com novas tentativas; entrada até o JS gravar) — ADR 0017. */
   private val queueVault = KeyVault(context, "onyx_queue")
@@ -564,6 +557,7 @@ internal class OnyxNode(
     worker.execute { stopHosting() }
     contactMailboxes.wipe()
     mbxVault.clear()
+    (mailboxNodes ?: MailboxNodes({ emptyList() }, netVault)).wipe() // histórico de supernós da minha caixa
   }
 
   /** Publica o .onion de mailbox (sem handshake de identidade). Roda no worker. */
@@ -668,8 +662,14 @@ internal class OnyxNode(
       // Conectar a .onion com bootstrap incompleto pode demorar muito; esperamos os 100%.
       waitForBootstrap(control)
       val secs = (System.currentTimeMillis() - startedAt) / 1000.0
+      // Mailbox na rede (ADR 0023): a caixa de cada pessoa fica nos K supernós mais próximos de H("mbox:" + raiz).
+      val boxNodes = MailboxNodes({ key ->
+        val n = net ?: throw IllegalStateException("rede ainda não está pronta")
+        n.lookup(key).map { SupernodeLink.Node(it.addr, it.key, it.name) }
+      }, netVault).also { mailboxNodes = it }
       mailbox = MailboxService(
-        supernodeLink, ::e2ee, this, { hub }, this, contactMailboxes, MailboxClient(socksPort),
+        supernodeLink, boxNodes, { net?.hasSeeds() == true },
+        ::e2ee, this, { hub }, this, contactMailboxes, MailboxClient(socksPort),
         onStored = { root, ids, detail ->
           ids.forEach(outbox::done)
           visible(ids)?.let { emit("onStored", mapOf("root" to root, "ids" to it, "via" to "mailbox", "detail" to detail)) }
@@ -747,11 +747,12 @@ internal class OnyxNode(
 
   override fun onPeerState(root: String?, onion: String?, name: String?, state: String, detail: String?, username: String?) {
     if (supernodeLink.isSupernode(root)) {
-      if (state == "failed") supernodeLink.failAll("supernó offline")
+      if (state == "failed") supernodeLink.fail(root!!, "supernó offline")
       if (state == "open") {
-        mailbox?.fetchSoon()
+        mailbox?.fetchIfStale()
         outbox.retrySoon() // supernó voltou: o que falhou no depósito tenta de novo
       }
+      return // supernó não é contato: nada de conversa, fila ou aviso à interface
     } else if (root != null && state == "open") {
       if (!onion.isNullOrEmpty()) queue.updateOnion(root, onion)
       outbox.retrySoon(root) // a pessoa voltou: entrega direta do que estava na fila

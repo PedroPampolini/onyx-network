@@ -15,7 +15,7 @@ daqui.
 | 5d | Interações (respostas e curtidas) | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0022](decisions/0022-posts-e-feed.md) |
 | 5e | Moderação local (bloquear, silenciar, política do operador) | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0022](decisions/0022-posts-e-feed.md) |
 | 5f | Imagens em posts, só se não pesar | 📋 opcional |
-| — | Mailbox distribuída | pendência (ver fim do documento) |
+| — | Mailbox distribuída (fim do supernó principal) | 🛠️ implementada, aguardando APK e teste nos celulares — [ADR 0023](decisions/0023-mailbox-na-rede.md) |
 | — | Pendências de 2026-12-02 (fila, feed, órfãos, docs) | 📋 [ver lista](#pendências-de-desenvolvimento-levantadas-em-2026-12-02) |
 
 ---
@@ -557,8 +557,12 @@ O que falta:
    `app/eslint.config.js` para não travar a pipeline. Corrigir aos poucos, testando no celular, e voltar a regra para
    erro.
 
-## Pendência: mailbox distribuída (não fazer agora)
-Hoje a mailbox fica no supernó configurado no app (ADR 0016). Para ela ir para a rede, falta:
+## Mailbox distribuída (feita em 2026-12-04)
+Implementada no [ADR 0023](decisions/0023-mailbox-na-rede.md), de forma mais simples que o plano abaixo: sessão
+autenticada de sempre com cada um dos K (itens 2 e 4), retirada em todos os K com duplicatas descartadas no app (no
+lugar dos recibos entre supernós do item 3), histórico de 15 dias dos K da própria caixa (no lugar do repasse do
+item 5) e um lote de prekeys por supernó (item 7). O item 6 (tokens) não foi preciso: o depósito continua
+autenticado. Plano original:
 1. **Local:** a caixa de cada pessoa passa a ficar nos K supernós mais próximos de `H("mbox:" + raiz)`.
 2. **Depósito replicado:** quem envia grava em pelo menos 2 dos K. O envelope continua cifrado (Signal + selo), e o
    supernó só vê destinatário, tamanho e hora.

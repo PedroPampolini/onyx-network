@@ -75,8 +75,9 @@ o APK, o SHA-256 e os zips do código-fonte (gerados pelo GitHub). Versões `v0.
 - **Chave de release:** secrets do repositório `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
   `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`. **Guarde um backup do keystore e das senhas fora do GitHub:** sem
   essa chave, nenhum APK novo instala por cima do antigo (só desinstalando, o que apaga os dados do app).
-- **Supernó embutido:** o APK usa o `app.json` (supernó principal). Para trocar sem commit, defina a variável do
-  repositório `ONYX_SUPERNODE` com o JSON `{ "onion": …, "registryKey": …, "seeds": [ … ] }`.
+- **Sementes embutidas:** o APK usa as sementes do `app.json` (`expo.extra.supernode.seeds`; não existe supernó
+  principal, ADR 0023). Para trocar sem commit, defina a variável do repositório `ONYX_SUPERNODE` com o JSON
+  `{ "seeds": [ … ] }`.
 
 ## Configuração nativa relevante (`app/app.json`)
 - `expo-sqlite` com `useSQLCipher: true` (banco cifrado).

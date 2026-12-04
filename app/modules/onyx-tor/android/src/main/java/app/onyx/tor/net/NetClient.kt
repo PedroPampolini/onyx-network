@@ -54,6 +54,9 @@ class NetClient(
 
   fun knownCount() = known.size
 
+  /** Há por onde entrar na rede (sementes do app.json ou supernós já conhecidos)? */
+  fun hasSeeds() = seeds.isNotEmpty() || known.isNotEmpty()
+
   private fun remember(rec: NodeRec) {
     val cur = known[rec.key]
     if (cur != null && cur.ts >= rec.ts) return

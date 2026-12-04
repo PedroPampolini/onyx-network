@@ -13,8 +13,9 @@ forem testados.
 - [ ] **Começar do zero nos dois:** Configurações → Apps → Onyx → Armazenamento → Limpar dados.
   - O `@username` não existe mais (ADR 0021).
   - Anote as 24 palavras de A, que vão ser usadas no teste 2.
-- [ ] **No PC:** `cd supernode && npm start`. É o supernó de sempre: mailbox, backup e cartão. Ele também é
-  uma rede de 1 supernó para perfis e busca.
+- [ ] **Supernós:** o da Raspberry Pi (`oracle-vps1`, sempre ligado) e, se quiser, o do PC (`cd supernode && npm
+  start`). Os dois estão nas sementes do `app.json`. Desde o ADR 0023 não existe supernó principal: mailbox, backup e
+  perfis ficam nos supernós responsáveis de cada pessoa (numa rede de 2, os dois).
 - [ ] **No PC:** Metro rodando (`cd app && npx expo start`). As sementes do cluster local ficam em
   `app/supernode.local.json` (fora do git); sem esse arquivo, o app usa só o supernó do `app.json`.
 - [ ] Nos dois aparelhos: criar identidade, adicionar um ao outro pelo QR e trocar uma mensagem de cada lado.
@@ -257,6 +258,28 @@ posts e interações cruzadas, backup e restaurar a frase) e a **paginação do 
 - Achado: ao restaurar a frase, o perfil público e o `nome#tag` não voltavam. Corrigido na PR #2 (tela "Recuperando
   sua conta" + `recoverMyProfile`) e conferido no APK `b9e3eb0b`.
 - Ainda sem número anotado: o tempo da tag no Redmi e a foto grande.
+
+## 13. Mailbox na rede (ADR 0023) — precisa de APK novo
+Preparação: APK de desenvolvimento novo nos dois aparelhos, supernó da Pi no ar e, para os passos 1 a 3, também o do
+PC (rede de 2). No **Diagnóstico**, depois de "pronto", deve aparecer `25 pacote(s) de chaves publicados em <supernó>`
+para cada supernó (pode levar alguns minutos).
+1. [ ] **Mensagem para quem está offline:** feche o Onyx em B (ou modo avião). A manda uma mensagem.
+   - Esperado em A, depois de ~2 min (3 tentativas diretas): "guardada · em 2 supernós".
+   - No Diagnóstico de A: `mensagem … guardada (em 2 supernós: …)`.
+   - Abra B: a mensagem chega em até ~1 min, **uma vez só** (veio dos 2 supernós; a cópia repetida é descartada).
+   - A passa a mostrar "entregue".
+2. [ ] **Conversa iniciada com quem está offline** (sem sessão cifrada ainda): com B offline, A abre o perfil
+   público de B (busca por nome) → "Conversar" → manda uma mensagem.
+   - Esperado em A: "sessão criada pela rede (<supernó>)" no Diagnóstico e "guardada · em 2 supernós".
+   - B abre e recebe.
+3. [ ] **Um supernó fora do ar:** pare o supernó do PC (Ctrl+C). Repita o passo 1.
+   - Esperado: "guardada · em 1 supernó", e B recebe normalmente.
+4. [ ] **Só a Pi:** com o PC desligado o tempo todo, repita os passos 1 e 3 do roteiro de mailbox de amigos
+   (seção 1). Nada deve depender do PC.
+5. [ ] **Restaurar a frase** (seção 2), com o PC desligado: os contatos voltam pelo backup na rede (Pi).
+
+Se algo falhar, mande o Diagnóstico dos dois aparelhos. Pelo admin do supernó dá para ver as caixas:
+`docker compose exec supernode npm run admin -- status`.
 
 ## 10. Só no PC (quando quiser)
 - [ ] Rede de supernós pelo Tor com 6 + 1: [fase-5.md → 7. Roteiros de teste → 5.0](fase-5.md#50--rede-de-supernós-pc-tor-real).

@@ -11,7 +11,7 @@ Código: [`supernode/`](../supernode/). Healthcheck: `http://<onion>.onion/healt
 ```bash
 cd supernode
 npm install
-npm run create-supernode -- vps1 --principal
+npm run create-supernode -- vps1
 ```
 Isso cria `onyx-supernodes/vps1/` na raiz do repositório. A pasta é **ignorada pelo git** e tem:
 
@@ -25,9 +25,11 @@ Isso cria `onyx-supernodes/vps1/` na raiz do repositório. A pasta é **ignorada
 
 O `.onion` e a chave aparecem na hora, antes de subir.
 
+O supernó novo entra na lista `seeds` do `app.json`: é por onde o app entra na rede. Todos os supernós são iguais.
+Não existe supernó "principal" ([ADR 0023](decisions/0023-mailbox-na-rede.md)): perfis, posts, backup e a mailbox
+de cada pessoa ficam nos 3 supernós mais próximos dela na rede. Quanto mais supernós sempre ligados, melhor.
+
 **Opções:**
-- **`--principal`:** o app passa a usar este supernó como principal, para mailbox e backup (`app.json → onion/registryKey`). Use no supernó que vai ficar sempre ligado.
-- **Sem `--principal`:** ele só entra na lista `seeds` do `app.json`, como porta de entrada da rede.
 - **`--seeds a,b`:** escolhe por quais supernós ele entra. O padrão são os do `app.json`.
 - **`--rede-nova`:** começa uma rede sozinho.
 - **`--nome-exibido "Onyx São Paulo"`:** muda o nome mostrado.
@@ -41,9 +43,9 @@ As condições dos planos gratuitos mudam: confira no site de cada um antes de c
 
 | Opção | Máquina | Observações |
 |---|---|---|
-| **Oracle Cloud Always Free** (recomendado) | ARM Ampere (até 4 núcleos e 24 GB, divididos entre VMs) ou VM AMD pequena (1 GB) | Pede cartão só para verificar. Instâncias gratuitas **muito ociosas por 7 dias podem ser recuperadas** pela Oracle. Converter a conta para *Pay As You Go* evita isso e continua sem custo dentro dos limites gratuitos. A ARM às vezes dá "sem capacidade": tente outra zona ou a VM AMD. |
+| **Oracle Cloud Always Free** | ARM Ampere (até 4 núcleos e 24 GB, divididos entre VMs) ou VM AMD pequena (1 GB) | Pede cartão só para verificar. Instâncias gratuitas **muito ociosas por 7 dias podem ser recuperadas** pela Oracle. Converter a conta para *Pay As You Go* evita isso e continua sem custo dentro dos limites gratuitos. A ARM às vezes dá "sem capacidade": tente outra zona ou a VM AMD. Em São Paulo (dez/2026), numa conta nova, **as duas** deram "Out of capacity"; contas *Pay As You Go* costumam conseguir mais fácil. |
 | **Google Cloud (e2-micro)** | 2 vCPU compartilhadas, 1 GB, 30 GB de disco, só em algumas regiões dos EUA | Grátis sem prazo, mas o tráfego de saída gratuito é pequeno: pode cobrar centavos. |
-| **Em casa** | PC velho, Raspberry Pi 4/5 | Grátis de verdade. Não precisa mexer no roteador. Só precisa ficar ligado. |
+| **Em casa** (recomendado) | PC velho, Raspberry Pi 4/5 | Grátis de verdade. Não precisa mexer no roteador nem abrir porta. Só precisa ficar ligado. O supernó de teste roda numa Raspberry Pi 5 (Debian 13, 64 bits): Docker pelo `get.docker.com`, depois `docker compose up -d --build`. |
 
 Não servem: serviços que "dormem" sem acesso ou não têm disco persistente (o supernó guarda chaves e banco), nem planos
 grátis só por alguns meses.

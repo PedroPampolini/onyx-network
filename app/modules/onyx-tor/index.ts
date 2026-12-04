@@ -58,11 +58,11 @@ export type PeerEvent = {
   state: PeerState;
   detail?: string | null;
 };
-/** Frame não tratado pelo nativo (ex.: respostas "rpc-r" do supernó). `frame` é JSON. */
+/** Frame não tratado pelo nativo. `frame` é JSON. */
 export type FrameEvent = { root: string; frame: string };
 export type SendFailedEvent = { root: string; ids: string[]; reason: string };
 /** Mensagens guardadas numa mailbox para entrega posterior (destinatário offline). */
-export type StoredEvent = { root: string; ids: string[]; via: 'mailbox'; /** ex.: "no supernó + 2 amigos" */ detail: string };
+export type StoredEvent = { root: string; ids: string[]; via: 'mailbox'; /** ex.: "em 3 supernós + 2 amigos" */ detail: string };
 /** Mailbox de amigos (ADR 0018). */
 export type MailboxStatus = {
   hosting: boolean;
@@ -133,9 +133,7 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   myCard(): Promise<string>;
   /** Número de segurança (60 dígitos); null antes da primeira sessão cifrada. */
   safetyNumber(root: string): Promise<string | null>;
-  /** Supernó: .onion + chave do cartório. Liga a mailbox nativa (ADR 0016). */
-  setSupernode(onion: string | null, registryKey: string | null): void;
-  /** Busca agora as mensagens guardadas na mailbox. */
+  /** Busca agora as mensagens guardadas na mailbox (supernós responsáveis pela minha caixa e amigos). */
   fetchMailbox(): void;
   /** Mailbox de amigos: guardar mensagens de amigos, usar amigos como mailbox e quantos (1–5). */
   setMailboxPolicy(hosting: boolean, useContacts: boolean, target: number): void;
@@ -148,7 +146,7 @@ declare class OnyxTorNativeModule extends NativeModule<OnyxTorEvents> {
   pendingInbound(): InboundMessage[];
   /** Confirma que essas mensagens recebidas já estão no banco. */
   ackInbound(ids: string[]): void;
-  /** Frame JSON cru (sem E2EE) pela sessão autenticada — RPC com o supernó. */
+  /** Frame JSON cru (sem E2EE) pela sessão autenticada. */
   sendFrame(root: string, onion: string, frame: string): Promise<void>;
   /** Cifra o backup com chave derivada da frase (ADR 0019). */
   sealBackup(plain: string): Promise<string>;

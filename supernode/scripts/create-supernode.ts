@@ -11,8 +11,7 @@ import { randomBytes } from '../src/protocol/crypto.ts';
  *
  *   npm run create-supernode -- <nome> [opções]
  *
- *   --principal          este passa a ser o supernó principal do app (mailbox e backup): app.json → onion/registryKey
- *   --seeds a,b          supernós para entrar na rede (padrão: os do app.json; vazio = rede nova)
+ *   --seeds a,b         supernós para entrar na rede (padrão: os do app.json; vazio = rede nova)
  *   --rede-nova          não entra em rede nenhuma (é o primeiro supernó de uma rede)
  *   --nome-exibido "X"   nome mostrado no cartão e no painel (padrão: "Onyx <nome>")
  *   --sem-app            não mexe no app/app.json
@@ -20,6 +19,9 @@ import { randomBytes } from '../src/protocol/crypto.ts';
  *
  * Gera a chave do supernó e a do .onion AQUI (sem rodar o Tor), então o endereço já sai pronto, e copia o código do
  * supernó para a pasta, que fica completa: basta levá-la para o servidor e rodar `docker compose up -d --build`.
+ *
+ * Todos os supernós são iguais (ADR 0023): não existe supernó "principal". O novo entra na lista de sementes do app
+ * (app.json → expo.extra.supernode.seeds), que é só por onde o app entra na rede.
  */
 const SUPERNODE = resolve(import.meta.dirname, '..');
 const REPO = resolve(SUPERNODE, '..');
@@ -28,6 +30,7 @@ const APP_JSON = join(REPO, 'app', 'app.json');
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    // Opção antiga (havia um supernó principal até o ADR 0023): aceita e ignora, com aviso.
     principal: { type: 'boolean', default: false },
     seeds: { type: 'string' },
     'rede-nova': { type: 'boolean', default: false },
@@ -42,7 +45,8 @@ const fail = (msg: string): never => {
   process.exit(1);
 };
 
-const name = positionals[0] ?? fail('Falta o nome. Ex.: npm run create-supernode -- vps1 --principal');
+if (values.principal) console.warn('\n! --principal não existe mais: todos os supernós são iguais (ADR 0023). Seguindo sem ela.');
+const name = positionals[0] ?? fail('Falta o nome. Ex.: npm run create-supernode -- vps1');
 if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(name)) fail('Nome: 2 a 31 caracteres, a-z, 0-9 e hífen (ex.: vps1, oracle-sp).');
 const display = (values['nome-exibido'] ?? `Onyx ${name}`).replace(/[\r\n"]/g, ' ').trim().slice(0, 40);
 const outRoot = resolve(values.saida ?? join(REPO, 'onyx-supernodes'));
@@ -123,7 +127,7 @@ volumes:
 `),
 );
 
-const info = { name, display, onion, registryKey: keys.root, seeds, principal: values.principal, createdAt: new Date().toISOString() };
+const info = { name, display, onion, key: keys.root, seeds, createdAt: new Date().toISOString() };
 writeFileSync(join(dir, 'supernode.json'), JSON.stringify(info, null, 2) + '\n');
 
 writeFileSync(
@@ -131,7 +135,7 @@ writeFileSync(
   lf(`# Supernó Onyx "${name}"
 
 - **Endereço:** \`${onion}.onion\`
-- **Chave (registryKey):** \`${keys.root}\`
+- **Chave do supernó:**\`${keys.root}\`
 - **Sementes:** ${seeds.length ? seeds.map((s) => `\`${s.slice(0, 8)}…\``).join(', ') : 'nenhuma (rede nova)'}
 
 ## ⚠️ A pasta \`chaves/\` é secreta
@@ -181,14 +185,17 @@ if (!values['sem-app'] && appJson) {
   const extra = (appJson.expo.extra ??= {});
   const cfg = (extra.supernode ??= {});
   const list = (cfg.seeds ?? []).map(clean);
+  // Formato antigo (supernó principal): o onion dele vira mais uma semente.
+  if (cfg.onion) {
+    const old = clean(cfg.onion);
+    if (!list.includes(old)) list.push(old);
+    delete cfg.onion;
+    delete cfg.registryKey;
+    changes.push('onion/registryKey antigos → seeds');
+  }
   if (!list.includes(onion)) list.push(onion);
   cfg.seeds = list;
   changes.push(`seeds: + ${onion}`);
-  if (values.principal) {
-    changes.push(`principal: ${cfg.onion ?? '(nenhum)'} → ${onion}`);
-    cfg.onion = onion;
-    cfg.registryKey = keys.root;
-  }
   writeFileSync(APP_JSON, JSON.stringify(appJson, null, 2) + '\n');
 }
 

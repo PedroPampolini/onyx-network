@@ -170,7 +170,7 @@ function init() {
     patchMessage(d.root, d.id, { state: 'delivered', rttMs: d.rttMs >= 0 ? d.rttMs : undefined, error: undefined });
   });
   OnyxTor.addListener('onStored', (st) => {
-    // Para "guardada", o campo error leva o detalhe de ONDE (ex.: "no supernó + 2 amigos").
+    // Para "guardada", o campo error leva o detalhe de ONDE (ex.: "em 3 supernós + 2 amigos").
     for (const id of st.ids) patchMessage(st.root, id, { state: 'stored', error: st.detail });
   });
 
