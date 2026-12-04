@@ -93,9 +93,40 @@ republica.
 - Vale só naquele supernó.
 - **Denúncia:** fora da V1.
 
+### 7. Fila de envio, adiantamento e "Sem internet" (2026-12-02)
+**Fila de envio.** Publicar não espera a rede:
+- o nativo só **assina** a entrada (`entrySign`) e ela é gravada no banco local como não publicada. O post, a
+  curtida ou a resposta aparecem na hora, com o selo "aguardando rede";
+- o app publica as pendentes em segundo plano com `logRepublish` (entradas + cabeça nova + os `ref` das interações),
+  uma publicação por vez;
+- se falhar, tenta de novo em 10 s, 30 s, 1 min, 2 min e depois a cada 5 min (`features/feed/sendQueue.ts`), com
+  contagem regressiva na tela;
+- um "desfazer" (descurtir, apagar resposta) leva junto a entrada desfeita, para o índice do post receber o `ref`
+  inativo;
+- APK antigo, sem `entrySign`: publica na hora, como antes.
+
+**"Sem internet".** O Tor não avisa quando o celular perde a rede, então o nativo repassa o estado de conexão do
+Android (`isOnline` e o evento `onConnectivity`, em `features/net/connectivity.ts`):
+- o selo do nó mostra "Sem internet" em vez de "Nó ativo";
+- a fila não gasta tentativas sem internet e envia assim que a conexão volta, sem esperar o intervalo.
+
+**Adiantamento** (`features/net/activity.ts` e `features/feed/prefetch.ts`). O Tor é lento, então o app usa o tempo
+em que a rede está parada:
+- o que a pessoa está esperando (abrir perfil, buscar, abrir conversa) tem prioridade, e o adiantamento fica parado
+  enquanto houver algo assim em curso;
+- uma tarefa adiantada por vez, só com o nó pronto e a rede ociosa há ~1,5 s, numa fila de até 40 (sem repetir a
+  mesma chave; o que está na tela passa na frente);
+- adianta o índice de interações e o perfil/foto dos autores dos posts na tela e dos próximos;
+- com a tela do feed aberta, atualiza o feed a cada ~3 min (o "puxar para atualizar" conta como atualização).
+
+**De onde vêm as interações de um post:** as **minhas** vêm do meu log local (fonte da verdade, inclusive as que
+ainda estão na fila); as **dos outros** vêm do índice na rede (cache).
+
 ## Consequências
 - **Não existe "descobrir".** Sem algoritmo e sem lista pública, só se acha gente pela busca por nome ou pelo QR.
 - **Repostar não entrou** (fica para depois, se fizer sentido).
 - **Imagens em post ficam para a 5f, opcional.**
 - **Custo de rede:** atualizar o feed faz uma busca e uma leitura por pessoa seguida, pelo Tor. Com muitas pessoas
-  seguidas, isso fica lento. Falta otimizar com cache dos K por autor e `log.head` em lote.
+  seguidas, isso fica lento. O adiantamento esconde parte disso; falta otimizar com cache dos K por autor e `log.head`
+  em lote.
+- **Publicar sem rede funciona**, mas quem segue só vê o post quando a fila conseguir enviar.

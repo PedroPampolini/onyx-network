@@ -424,7 +424,7 @@ para auditar que nada sensível fica guardado.
 - Botões `up`, `add`, `stop` e `start` para cada supernó.
 
 ### Apontar o app para o cluster
-- `npm run cluster -- seeds` imprime as sementes para `app/app.json → expo.extra.supernode.seeds`. Depois é preciso
+- `npm run cluster -- seeds` imprime as sementes para `app/supernode.local.json → seeds` (arquivo local, fora do git). Depois é preciso
   reiniciar o Metro.
 - O app guarda os supernós que descobrir. As sementes servem só para entrar na rede.
 
@@ -458,7 +458,7 @@ Duas formas de rodar:
 - **Simples:** só o supernó de sempre (`npm start` em `supernode/`). Ele vira uma rede de 1 supernó: o backup
   vai para ele pelos dois caminhos.
 - **Rede de verdade:** `npm run cluster -- up 6`. Depois, `npm run cluster -- seeds` e copie a lista para
-  `app/app.json → expo.extra.supernode.seeds`, e reinicie o Metro.
+  `app/supernode.local.json → seeds` (arquivo local, fora do git), e reinicie o Metro.
   - O supernó de sempre continua sendo o da mailbox e do cartório, então deixe-o rodando também.
   - **Os celulares precisam alcançar os `.onion` do seu PC.** Pelo Tor isso funciona de qualquer rede.
 
@@ -507,7 +507,7 @@ Os roteiros nos celulares serão escritos em cada etapa, como na Fase 4.
 
 ## Pendências de desenvolvimento (levantadas em 2026-12-02)
 
-Já feito nesse dia (commits `49bb5b0` e `de1b948`):
+Já feito nesse dia (commits `5773150` e `f5b3eb7`):
 - fila de envio: o nativo só assina (`entrySign`) e o app publica em segundo plano;
 - adiantamento com a rede ociosa;
 - loaders por etapa, botão de curtir só com o círculo e marca provisória do app no lugar da foto;
@@ -515,15 +515,8 @@ Já feito nesse dia (commits `49bb5b0` e `de1b948`):
 
 O que falta:
 
-1. **Documentar o que foi feito.**
-   - **ADR 0022:** acrescentar:
-     - a fila de envio: assinar sem rede, `logRepublish` com novas tentativas (10 s → 5 min) e envio ao voltar a
-       internet;
-     - o adiantamento (`net/activity`: uma tarefa por vez, só com a rede ociosa; interações e autores dos posts
-       perto da tela; feed a cada ~3 min);
-     - a regra de que as minhas interações vêm do meu log local, e as dos outros, do índice na rede.
-   - **`STATUS.md`:** o cabeçalho ainda diz "Fase 4" (2026-11-26). Atualizar fase, commits e a lista de código
-     (`features/net`, `features/feed/prefetch.ts`, `NodePill`, `AppMark`, `Loading`).
+1. ~~**Documentar o que foi feito.**~~ Feito em 2026-12-04: ADR 0022 (seção 7: fila de envio, adiantamento,
+   "Sem internet" e de onde vêm as interações) e `STATUS.md` atualizado.
 2. **Posts mais antigos.** A primeira leitura de um autor traz só as 50 entradas mais recentes, e **curtidas e
    respostas contam nesse limite**: de quem curte muito, quase nenhum post entra.
    - Opção A: o supernó devolver só os posts ao montar a primeira página.
