@@ -21,6 +21,8 @@ import { TagError } from './net/tag.ts';
  *      {"t":"rpc","rid":"<id>","op":"<operação>","args":{...}}
  *      mailbox:  mbox.put {to,id,env} | mbox.fetch {limit} | mbox.ack {ids} | keys.put {bundles,fallback} | keys.get {root} | keys.count
  *      contatos: card.get {root} (último cartão conhecido) | backup.put {blob,ts} | backup.get (só o próprio)
+ *    A mailbox é da REDE (ADR 0023): o app deposita e busca nos K supernós mais próximos de H("mbox:"+raiz), e
+ *    qualquer supernó atende. card.get e backup.* ficam só para APKs antigos (hoje: registros "card" e "backup").
  *      {"t":"rpc-r","rid":"<id>","ok":true,"result":{...}}  |  {"t":"rpc-r","rid":"<id>","ok":false,"error":"..."}
  *    O supernó só sabe QUEM pediu (raiz autenticada) — não participa de E2EE.
  *

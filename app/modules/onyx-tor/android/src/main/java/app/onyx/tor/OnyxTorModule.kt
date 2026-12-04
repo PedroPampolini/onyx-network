@@ -189,13 +189,6 @@ class OnyxTorModule : Module() {
       )
     }
 
-    /** Supernó (app.json → extra.supernode): chave da identidade dele + .onion. Liga a mailbox (ADR 0016). */
-    Function("setSupernode") { onion: String?, key: String? ->
-      val n = requireNode()
-      n.registryKey = key?.takeIf { it.isNotBlank() }
-      n.supernodeOnion = onion?.let { Wire.normalizeOnion(it) }
-    }
-
     /** Ids ainda na fila de saída (para reconciliar estados ao abrir o app). */
     Function("outboxIds") {
       requireNode().outboxIds()

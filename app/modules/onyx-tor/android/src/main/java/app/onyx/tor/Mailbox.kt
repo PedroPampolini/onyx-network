@@ -14,36 +14,39 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * RPC nativo com o supernó (mesmo protocolo do JS: {"t":"rpc"} → {"t":"rpc-r"}), sobre a sessão
- * autenticada do PeerHub. Ids de requisição com prefixo "n-" são deste cliente; o resto vai ao JS.
+ * RPC nativo com supernós ({"t":"rpc"} → {"t":"rpc-r"}) sobre a sessão AUTENTICADA do PeerHub: o supernó sabe
+ * qual raiz está falando (é assim que só o dono retira a própria caixa). Serve para QUALQUER supernó da rede —
+ * não existe mais um supernó fixo (ADR 0023). Ids de requisição com prefixo "n-" são deste cliente.
  * Chamadas BLOQUEIAM — use só fora das threads de rede/cripto.
  */
-internal class SupernodeLink(
-  private val hub: () -> PeerHub?,
-  /** (onion, raiz do supernó) ou null se não configurado. */
-  private val target: () -> Pair<String, String>?,
-) {
-  private val pending = ConcurrentHashMap<String, CompletableFuture<JSONObject>>()
-  private val counter = AtomicLong()
+internal class SupernodeLink(private val hub: () -> PeerHub?) {
+  /** Um supernó: .onion, raiz (a chave do registro dele na rede) e nome exibido. */
+  data class Node(val onion: String, val root: String, val name: String)
 
-  val configured: Boolean get() = target() != null
-  fun isSupernode(root: String?): Boolean = root != null && target()?.second == root
+  private class Pending(val root: String, val f: CompletableFuture<JSONObject>)
+
+  private val pending = ConcurrentHashMap<String, Pending>()
+  private val counter = AtomicLong()
+  /** Raízes de supernós com que este aparelho já falou (não são contatos: não entram na conversa nem na fila). */
+  private val roots: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+  fun isSupernode(root: String?): Boolean = root != null && root in roots
 
   /** Retorna `result` (pode ser null, ex.: keys.get sem pacotes). Lança em erro/timeout. */
-  fun call(op: String, args: JSONObject = JSONObject(), timeoutMs: Long = 120_000): JSONObject? {
-    val (onion, root) = target() ?: throw IllegalStateException("supernó não configurado")
+  fun call(node: Node, op: String, args: JSONObject = JSONObject(), timeoutMs: Long = 120_000): JSONObject? {
     val h = hub() ?: throw IllegalStateException("nó não está pronto")
+    roots += node.root
     val rid = "n-${counter.incrementAndGet()}"
     val f = CompletableFuture<JSONObject>()
-    pending[rid] = f
+    pending[rid] = Pending(node.root, f)
     try {
-      h.sendFrame(root, onion, JSONObject().put("t", "rpc").put("rid", rid).put("op", op).put("args", args).toString())
+      h.sendFrame(node.root, node.onion, JSONObject().put("t", "rpc").put("rid", rid).put("op", op).put("args", args).toString())
       val r = try {
         f.get(timeoutMs, TimeUnit.MILLISECONDS)
       } catch (e: java.util.concurrent.TimeoutException) {
-        throw IllegalStateException("supernó não respondeu a tempo")
+        throw IllegalStateException("${node.name} não respondeu a tempo")
       } catch (e: java.util.concurrent.ExecutionException) {
-        throw IllegalStateException(e.cause?.message ?: "supernó indisponível")
+        throw IllegalStateException(e.cause?.message ?: "${node.name} indisponível")
       }
       if (!r.optBoolean("ok")) throw IllegalStateException(r.optString("error", "erro no supernó"))
       return r.optJSONObject("result")
@@ -52,32 +55,113 @@ internal class SupernodeLink(
     }
   }
 
-  /** true se o frame era uma resposta para este cliente (não repassar ao JS). */
+  /** true se o frame veio de um supernó como resposta a este cliente (não repassar ao JS). */
   fun onFrame(root: String, frame: JSONObject): Boolean {
     if (!isSupernode(root) || frame.optString("t") != "rpc-r") return false
     val rid = frame.optString("rid")
     if (!rid.startsWith("n-")) return false
-    pending.remove(rid)?.complete(frame)
+    val p = pending[rid] ?: return true
+    // Só quem recebeu a pergunta pode responder (outro supernó não completa a chamada alheia).
+    if (p.root == root && pending.remove(rid, p)) p.f.complete(frame)
     return true
   }
 
+  /** O supernó caiu: as chamadas abertas para ele falham já (em vez de esperar o prazo). */
+  fun fail(root: String, reason: String) {
+    for ((rid, p) in pending) {
+      if (p.root == root && pending.remove(rid, p)) p.f.completeExceptionally(IllegalStateException(reason))
+    }
+  }
+
   fun failAll(reason: String) {
-    pending.values.forEach { it.completeExceptionally(IllegalStateException(reason)) }
+    pending.values.forEach { it.f.completeExceptionally(IllegalStateException(reason)) }
     pending.clear()
   }
 }
 
+/**
+ * Onde fica a mailbox de cada pessoa (ADR 0023): nos K supernós mais próximos de H("mbox:" + raiz) na rede.
+ * Quem deposita e quem busca chegam aos mesmos K pela busca Kademlia — nenhum supernó é especial.
+ *
+ *  - Cache de 10 min por raiz: evita uma busca pelo Tor a cada mensagem.
+ *  - Para a PRÓPRIA caixa, guarda os supernós que foram responsáveis nos últimos 15 dias (mais que os 14 dias de
+ *    validade de um envelope). Se a vizinhança mudar (entrou um supernó mais próximo), o que ficou guardado nos
+ *    antigos continua sendo buscado até vencer.
+ */
+internal class MailboxNodes(
+  private val lookup: (ByteArray) -> List<SupernodeLink.Node>,
+  private val kv: app.onyx.tor.e2ee.KvStore,
+  private val now: () -> Long = System::currentTimeMillis,
+) {
+  private val cache = ConcurrentHashMap<String, Pair<Long, List<SupernodeLink.Node>>>()
+
+  /** Os K supernós responsáveis pela caixa de `root`. Lança se nenhum supernó respondeu. */
+  fun of(root: String): List<SupernodeLink.Node> {
+    val t = now()
+    cache[root]?.let { (at, list) -> if (t - at < CACHE_MS) return list }
+    val list = lookup(key(root))
+    if (list.isEmpty()) throw IllegalStateException("nenhum supernó da rede respondeu")
+    cache[root] = t to list
+    return list
+  }
+
+  /** Esquece o cache de `root` (ex.: nenhum depósito deu certo — na próxima, busca de novo). */
+  fun forget(root: String) {
+    cache.remove(root)
+  }
+
+  /** Minha caixa: os K atuais (que entram no histórico) + os que foram responsáveis há pouco. */
+  fun mine(myRoot: String): List<SupernodeLink.Node> {
+    val current = try {
+      of(myRoot)
+    } catch (_: Exception) {
+      emptyList()
+    }
+    val t = now()
+    val prefix = "$USED$myRoot."
+    for (n in current) kv.put(prefix + n.root, JSONObject().put("onion", n.onion).put("name", n.name).put("at", t).toString())
+    val past = kv.keys(prefix).mapNotNull { k ->
+      val j = kv.get(k)?.let { runCatching { JSONObject(it) }.getOrNull() }
+      if (j == null || t - j.optLong("at") > KEEP_MS) {
+        kv.remove(k)
+        null
+      } else {
+        SupernodeLink.Node(j.getString("onion"), k.removePrefix(prefix), j.optString("name"))
+      }
+    }
+    val all = (current + past).distinctBy { it.root }
+    if (all.isEmpty()) throw IllegalStateException("nenhum supernó da rede respondeu")
+    return all
+  }
+
+  fun wipe() {
+    cache.clear()
+    kv.keys(USED).forEach(kv::remove)
+  }
+
+  companion object {
+    const val CACHE_MS = 10 * 60_000L
+    const val KEEP_MS = 15 * 24 * 3600_000L
+    private const val USED = "mbx.node."
+    fun key(root: String): ByteArray = app.onyx.tor.net.NetRecords.dhtKey("mbox:$root")
+  }
+}
 
 /**
- * Mailbox (ADR 0016 e 0018): supernó + caixas em amigos.
- *  - deposita mensagens que não chegaram direto: cifra UMA vez e replica no supernó e nas caixas do
- *    destinatário (selado para ele); basta um depósito dar certo;
- *  - busca a própria caixa no supernó (60 s) e nas caixas em amigos (3 min), decifra, avisa a UI e confirma;
+ * Mailbox (ADR 0016, 0018 e 0023): supernós da rede + caixas em amigos.
+ *  - deposita mensagens que não chegaram direto: cifra UMA vez e replica nos K supernós responsáveis pela caixa do
+ *    destinatário e nas caixas dele em amigos (selado para ele); basta um depósito dar certo;
+ *  - busca a própria caixa nos supernós responsáveis (60 s) e nas caixas em amigos (3 min), decifra, avisa a UI e
+ *    confirma em cada lugar (o mesmo envelope pode vir de vários: duplicatas são descartadas);
  *  - devolve recibos de entrega ("rcpt") pelas mailboxes do remetente;
- *  - publica pacotes de chaves no supernó para quem quiser iniciar conversa com este aparelho offline.
+ *  - publica pacotes de chaves em cada supernó responsável (lotes diferentes: uma prekey de uso único nunca é
+ *    entregue por dois supernós) para quem quiser iniciar conversa com este aparelho offline.
  */
 internal class MailboxService(
   private val link: SupernodeLink,
+  private val nodes: MailboxNodes,
+  /** Há rede de supernós (sementes configuradas)? */
+  private val netAvailable: () -> Boolean,
   private val e2ee: () -> E2ee,
   private val me: LocalIdentity,
   private val hub: () -> PeerHub?,
@@ -92,14 +176,14 @@ internal class MailboxService(
 ) {
   private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "onyx-mailbox") }
   /** Depósitos/buscas em paralelo (cada conexão a um .onion pode levar dezenas de segundos). */
-  private val pool = Executors.newFixedThreadPool(4) { r -> Thread(r, "onyx-mailbox-io") }
+  private val pool = Executors.newFixedThreadPool(6) { r -> Thread(r, "onyx-mailbox-io") }
   private val tasks = mutableListOf<ScheduledFuture<*>>()
   private val seen = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
 
   fun start() {
     tasks += exec.scheduleWithFixedDelay({ safely("busca da caixa") { fetchAll() } }, 3, FETCH_EVERY_S, TimeUnit.SECONDS)
     tasks += exec.scheduleWithFixedDelay({ safely("busca nas caixas de amigos") { fetchContactBoxes() } }, 20, CONTACT_FETCH_EVERY_S, TimeUnit.SECONDS)
-    tasks += exec.scheduleWithFixedDelay({ safely("publicação de chaves") { publishKeys() } }, 10, KEYS_EVERY_S, TimeUnit.SECONDS)
+    tasks += exec.scheduleWithFixedDelay({ publishKeysOrRetry() }, 10, KEYS_EVERY_S, TimeUnit.SECONDS)
     tasks += exec.scheduleWithFixedDelay({
       safely("limpeza da mailbox") {
         val n = contacts.host.cleanup()
@@ -116,13 +200,20 @@ internal class MailboxService(
     client.shutdown()
   }
 
+  @Volatile private var lastFetchAt = 0L
+
   fun fetchSoon() = exec.execute {
     safely("busca da caixa") { fetchAll() }
     safely("busca nas caixas de amigos") { fetchContactBoxes() }
   }
 
-  /** Há onde depositar para `root`? (supernó configurado ou caixas dele em amigos) */
-  fun canDeposit(root: String) = link.configured || contacts.boxesOf(root).isNotEmpty()
+  /** Uma sessão com um supernó abriu: busca a caixa, a menos que tenha buscado há pouco (evita buscas em cascata). */
+  fun fetchIfStale() {
+    if (System.currentTimeMillis() - lastFetchAt > STALE_MS) exec.execute { safely("busca da caixa") { fetchAll() } }
+  }
+
+  /** Há onde depositar para `root`? (rede de supernós ou caixas dele em amigos) */
+  fun canDeposit(root: String) = netAvailable() || contacts.boxesOf(root).isNotEmpty()
 
   /** Mensagens (id, texto plano já serializado) que não chegaram direto ao destinatário. */
   fun deposit(root: String, msgs: List<Pair<String, ByteArray>>, reason: String) = exec.execute {
@@ -132,13 +223,13 @@ internal class MailboxService(
       try {
         ensureSession(root)
         val env = MailboxEnvelope.seal(e2ee(), root, id, plain, { me.card().encode() }, me::signWithDevice)
-        val (supernode, friends, error) = putEverywhere(root, id, env)
-        if (supernode || friends > 0) {
-          val detail = storedDetail(supernode, friends)
-          events.log("mensagem ${id.take(8)} guardada ($detail) para ${root.take(8)}…")
+        val d = putEverywhere(root, id, env)
+        if (d.nodes.isNotEmpty() || d.friends > 0) {
+          val detail = storedDetail(d.nodes.size, d.friends)
+          events.log("mensagem ${id.take(8)} guardada ($detail${if (d.nodes.isNotEmpty()) ": ${d.nodes.joinToString()}" else ""}) para ${root.take(8)}…")
           onStored(root, listOf(id), detail)
         } else {
-          lastError = error
+          lastError = d.error
           failed += id
         }
       } catch (e: Exception) {
@@ -149,16 +240,29 @@ internal class MailboxService(
     if (failed.isNotEmpty()) onDepositFailed(root, failed, "$reason; mailbox: $lastError")
   }
 
+  /** Resultado de um depósito: em quais supernós deu certo, em quantas caixas de amigos, e o último erro. */
+  private class Deposit(val nodes: List<String>, val friends: Int, val error: String)
+
   /**
-   * Deposita o MESMO envelope no supernó e em todas as caixas do destinatário, em paralelo.
-   * Retorna (supernó ok, quantas caixas de amigos ok, último erro).
+   * Deposita o MESMO envelope nos K supernós responsáveis pela caixa do destinatário e em todas as caixas dele em
+   * amigos, em paralelo.
    */
-  private fun putEverywhere(root: String, id: String, env: String): Triple<Boolean, Int, String> {
+  private fun putEverywhere(root: String, id: String, env: String): Deposit {
     var lastError = "nenhuma mailbox disponível"
-    val sn = if (link.configured) pool.submit<Boolean> {
-      link.call("mbox.put", JSONObject().put("to", root).put("id", id).put("env", env))
-      true
-    } else null
+    val targets = if (netAvailable()) {
+      try {
+        nodes.of(root)
+      } catch (e: Exception) {
+        lastError = e.message ?: "rede indisponível"
+        emptyList()
+      }
+    } else emptyList()
+    val sn = targets.map { n ->
+      n to pool.submit<Boolean> {
+        link.call(n, "mbox.put", JSONObject().put("to", root).put("id", id).put("env", env))
+        true
+      }
+    }
     val boxes = contacts.boxesOf(root).map { b ->
       pool.submit<Boolean> {
         val blob = BlobSeal.seal(b.seal, root, env)
@@ -176,39 +280,75 @@ internal class MailboxService(
       lastError = cause.message ?: cause.javaClass.simpleName
       false
     }
-    val snOk = ok(sn)
+    val okNodes = sn.filter { (_, f) -> ok(f) }.map { it.first.name }
     val n = boxes.count { ok(it) }
-    return Triple(snOk, n, lastError)
+    // Nenhum supernó aceitou: a vizinhança pode ter mudado — na próxima tentativa, busca os K de novo.
+    if (targets.isNotEmpty() && okNodes.isEmpty()) nodes.forget(root)
+    return Deposit(okNodes, n, lastError)
   }
 
+  /** Sem sessão cifrada com `root`: pega um pacote de chaves dele em um dos supernós responsáveis pela caixa dele. */
   private fun ensureSession(root: String) {
     val e = e2ee()
     if (e.hasSession(root)) return
-    if (!link.configured) throw IllegalStateException("sem sessão cifrada e sem supernó para buscar as chaves")
-    val r = link.call("keys.get", JSONObject().put("root", root))
-      ?: throw IllegalStateException("o destinatário ainda não publicou chaves no supernó")
-    e.processBundle(root, MailboxEnvelope.verifyKeyRecord(root, r.getString("bundle")))
-    events.onE2ee(root, "ready", "sessão criada pelo supernó")
+    if (!netAvailable()) throw IllegalStateException("sem sessão cifrada e sem rede de supernós para buscar as chaves")
+    var last = "o destinatário ainda não publicou chaves na rede"
+    for (n in nodes.of(root)) {
+      try {
+        val r = link.call(n, "keys.get", JSONObject().put("root", root)) ?: continue
+        e.processBundle(root, MailboxEnvelope.verifyKeyRecord(root, r.getString("bundle")))
+        events.onE2ee(root, "ready", "sessão criada pela rede (${n.name})")
+        return
+      } catch (ex: Exception) {
+        last = "${n.name}: ${ex.message ?: ex.javaClass.simpleName}"
+      }
+    }
+    throw IllegalStateException(last)
   }
 
+  /** Busca a minha caixa em todos os supernós responsáveis (atuais e recentes), em paralelo. */
   private fun fetchAll() {
-    if (!link.configured || hub() == null) return
+    if (!netAvailable() || hub() == null) return
+    val owner = myRoot().takeIf { it.isNotEmpty() } ?: return
+    lastFetchAt = System.currentTimeMillis()
+    val list = nodes.mine(owner)
+    val receipts = LinkedHashMap<String, MutableList<String>>()
+    val jobs = list.map { n -> n to pool.submit<Int> { fetchFrom(n, receipts) } }
+    val errors = mutableListOf<String>()
+    for ((n, f) in jobs) {
+      try {
+        f.get(FETCH_TIMEOUT_S, TimeUnit.SECONDS)
+      } catch (e: Exception) {
+        f.cancel(true)
+        val cause = if (e is java.util.concurrent.ExecutionException) e.cause ?: e else e
+        errors += "${n.name}: ${cause.message ?: cause.javaClass.simpleName}"
+      }
+    }
+    receipts.forEach { (to, ids) -> sendReceipt(to, ids) }
+    if (errors.size == list.size) throw IllegalStateException(errors.joinToString("; "))
+  }
+
+  /** Busca e confirma o que um supernó guarda para mim. Retorna quantos envelopes vieram. */
+  private fun fetchFrom(n: SupernodeLink.Node, receipts: MutableMap<String, MutableList<String>>): Int {
+    var got = 0
     repeat(MAX_FETCH_ROUNDS) {
-      val r = link.call("mbox.fetch", JSONObject().put("limit", 50)) ?: return
-      val list = r.optJSONArray("envelopes") ?: return
-      if (list.length() == 0) return
+      val r = link.call(n, "mbox.fetch", JSONObject().put("limit", 50)) ?: return got
+      val list = r.optJSONArray("envelopes") ?: return got
+      if (list.length() == 0) return got
       val done = JSONArray()
-      val receipts = LinkedHashMap<String, MutableList<String>>()
       for (i in 0 until list.length()) {
         val item = list.getJSONObject(i)
         val from = item.getString("from")
-        openSafely(from) { handle(from, item.getString("env"), receipts) }
+        // Uma decifração por vez (o ratchet muda a cada mensagem); a mesma mensagem vinda de outro supernó
+        // é reconhecida como duplicata e só é confirmada.
+        openSafely(from) { synchronized(receipts) { handle(from, item.getString("env"), receipts) } }
         done.put(item.getString("id")) // sucesso ou falha permanente: some da caixa
       }
-      link.call("mbox.ack", JSONObject().put("ids", done))
-      receipts.forEach { (to, ids) -> sendReceipt(to, ids) }
-      if (list.length() < 50) return
+      link.call(n, "mbox.ack", JSONObject().put("ids", done))
+      got += list.length()
+      if (list.length() < 50) return got
     }
+    return got
   }
 
   /** Busca nas caixas que amigos me concederam (ADR 0018). */
@@ -293,26 +433,47 @@ internal class MailboxService(
         .toString().toByteArray(Charsets.UTF_8)
       val id = "r-" + UUID.randomUUID().toString()
       val env = MailboxEnvelope.seal(e2ee(), to, id, plain, { me.card().encode() }, me::signWithDevice)
-      val (sn, n, err) = putEverywhere(to, id, env)
-      if (!sn && n == 0) events.log("recibo de entrega não enviado: $err")
+      val d = putEverywhere(to, id, env)
+      if (d.nodes.isEmpty() && d.friends == 0) events.log("recibo de entrega não enviado: ${d.error}")
     } catch (e: Exception) {
       events.log("recibo de entrega não enviado: ${e.message}")
     }
   }
 
-  private fun publishKeys() {
-    if (!link.configured || hub() == null) return
-    val count = link.call("keys.count")?.optInt("count") ?: return
-    if (count >= MIN_PUBLISHED) return
-    val e = e2ee()
-    val card = me.card().encode()
-    val bundles = JSONArray()
-    e.publishBundles(PUBLISH_BATCH).forEach { (kid, b) ->
-      bundles.put(JSONObject().put("kid", kid).put("bundle", MailboxEnvelope.keyRecord(b, card, me::signWithDevice)))
+  /** Sem achar os supernós da caixa (ex.: rede ainda subindo), tenta de novo em 2 min em vez de esperar 30. */
+  private fun publishKeysOrRetry() {
+    try {
+      publishKeys()
+    } catch (e: Exception) {
+      events.log("mailbox — publicação de chaves: ${e.message ?: e.javaClass.simpleName}; nova tentativa em 2 min")
+      if (!exec.isShutdown) exec.schedule({ publishKeysOrRetry() }, KEYS_RETRY_S, TimeUnit.SECONDS)
     }
-    val fallback = MailboxEnvelope.keyRecord(e.fallbackBundle(), card, me::signWithDevice)
-    link.call("keys.put", JSONObject().put("bundles", bundles).put("fallback", fallback))
-    events.log("$PUBLISH_BATCH pacote(s) de chaves publicados no supernó")
+  }
+
+  /**
+   * Pacotes de chaves em cada supernó responsável pela minha caixa. Cada supernó recebe um lote PRÓPRIO de prekeys
+   * de uso único, então nenhuma é entregue duas vezes por supernós diferentes.
+   */
+  private fun publishKeys() {
+    if (!netAvailable() || hub() == null) return
+    val owner = myRoot().takeIf { it.isNotEmpty() } ?: return
+    for (n in nodes.of(owner)) {
+      try {
+        val count = link.call(n, "keys.count")?.optInt("count") ?: continue
+        if (count >= MIN_PUBLISHED) continue
+        val e = e2ee()
+        val card = me.card().encode()
+        val bundles = JSONArray()
+        e.publishBundles(PUBLISH_BATCH).forEach { (kid, b) ->
+          bundles.put(JSONObject().put("kid", kid).put("bundle", MailboxEnvelope.keyRecord(b, card, me::signWithDevice)))
+        }
+        val fallback = MailboxEnvelope.keyRecord(e.fallbackBundle(), card, me::signWithDevice)
+        link.call(n, "keys.put", JSONObject().put("bundles", bundles).put("fallback", fallback))
+        events.log("$PUBLISH_BATCH pacote(s) de chaves publicados em ${n.name}")
+      } catch (e: Exception) {
+        events.log("chaves em ${n.name}: ${e.message ?: e.javaClass.simpleName}")
+      }
+    }
   }
 
   private fun remember(id: String): Boolean {
@@ -336,20 +497,20 @@ internal class MailboxService(
     const val FETCH_EVERY_S = 60L
     const val CONTACT_FETCH_EVERY_S = 180L
     const val KEYS_EVERY_S = 30 * 60L
+    const val KEYS_RETRY_S = 120L
     const val MIN_PUBLISHED = 20
     const val PUBLISH_BATCH = 25
     const val MAX_FETCH_ROUNDS = 5
     const val PUT_TIMEOUT_S = 150L
     const val FETCH_TIMEOUT_S = 240L
+    /** Sessão com supernó abriu: só busca de novo se a última busca foi há mais que isso. */
+    const val STALE_MS = 30_000L
 
-    /** Texto do estado "guardada" na conversa. */
-    fun storedDetail(supernode: Boolean, friends: Int): String {
+    /** Texto do estado "guardada" na conversa (ex.: "em 3 supernós + 2 amigos"). */
+    fun storedDetail(supernodes: Int, friends: Int): String {
+      val s = if (supernodes > 0) "$supernodes supernó${if (supernodes > 1) "s" else ""}" else null
       val f = if (friends > 0) "$friends amigo${if (friends > 1) "s" else ""}" else null
-      return when {
-        supernode && f != null -> "no supernó + $f"
-        supernode -> "no supernó"
-        else -> "em $f"
-      }
+      return "em " + listOfNotNull(s, f).joinToString(" + ")
     }
   }
 }

@@ -122,8 +122,8 @@ console.log(`id na rede    : ${network.selfId.toString('hex').slice(0, 16)}…  
 console.log(`sementes      : ${config.seeds.length ? config.seeds.map((s) => s.slice(0, 8) + '…').join(', ') : '(nenhuma: rede nova)'}`);
 console.log(`chave        : ${keys.root}`);
 if (tor) {
-  console.log('\nNo app (app/app.json → expo.extra.supernode):');
-  console.log(JSON.stringify({ onion: tor.onion, registryKey: keys.root }, null, 2));
+  console.log('\nNo app, como semente da rede (app/app.json → expo.extra.supernode.seeds):');
+  console.log(`  "${tor.onion}"`);
 }
 console.log('==============================================\n');
 

@@ -2,7 +2,7 @@
 
 Supernó do Onyx em Node.js + TypeScript. Vários supernós formam uma rede (Kademlia) que guarda perfis, nomes
 (`nome#tag`), posts e backups como registros **assinados pelo autor** ou **cifrados pelo aparelho**. Também faz
-mailbox para quem está offline. Fala o mesmo protocolo dos celulares e é acessível **só por `.onion`**.
+mailbox para quem está offline (a caixa de cada pessoa fica nos 3 supernós mais próximos dela na rede, ADR 0023). Fala o mesmo protocolo dos celulares e é acessível **só por `.onion`**.
 
 ## Rodar (desenvolvimento, Windows, sem Docker)
 ```bash
@@ -62,7 +62,7 @@ tamanho estimado da rede, os supernós vistos e vivos, as versões, a divulgaç�
 
 ## Rodar em produção (Docker)
 ```bash
-npm run create-supernode -- vps1 --principal   # pasta pronta em ../onyx-supernodes/vps1 (fora do git)
+npm run create-supernode -- vps1   # pasta pronta em ../onyx-supernodes/vps1 (fora do git); entra nas sementes do app
 # no servidor, dentro da pasta:
 docker compose up -d --build
 ```

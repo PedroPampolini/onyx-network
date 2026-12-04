@@ -14,8 +14,8 @@ import { ThemeProvider, useTheme } from '../design-system';
 import { identityStore, useIdentity } from '../features/identity/identityStore';
 import { useRecovery } from '../features/identity/recovery';
 import { nodeStore } from '../features/node/nodeStore';
-import '../features/supernode/supernode'; // configura a chave do cartório no nativo o quanto antes
-import '../features/contacts/contactSync'; // backup de contatos e cartões novos via supernó (ADR 0019)
+import '../features/supernode/supernode'; // passa ao nativo as sementes da rede de supernós o quanto antes
+import '../features/contacts/contactSync'; // backup de contatos e cartões novos pela rede (ADR 0019 e 0023)
 // Carregados já na abertura (e não só pelas abas): ao restaurar a frase, a tela de recuperação vem antes das abas e
 // estes módulos precisam ouvir o nó ficar pronto para recuperar o perfil e os posts.
 import '../features/profile/profileStore';

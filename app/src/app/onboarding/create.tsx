@@ -88,8 +88,8 @@ export default function CreateIdentityScreen() {
                 estas palavras assume o seu perfil, o seu nome#tag e o seu endereço.
               </Text>
               <Text variant="caption" tone="secondary">
-                Com ela você recupera a conta e os contatos em outro celular (os contatos ficam num backup cifrado no
-                supernó, que só esta frase abre).
+                Com ela você recupera a conta e os contatos em outro celular (os contatos ficam num backup cifrado nos
+                supernós da rede, que só esta frase abre).
               </Text>
             </Card>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}>

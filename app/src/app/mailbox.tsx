@@ -64,8 +64,8 @@ export default function MailboxScreen() {
               </Text>
             ) : null}
             <Text variant="caption" tone="muted">
-              Quando você estiver offline, contatos aceitos que guardam mensagens recebem cópias cifradas para você, além do
-              supernó. A lista dessas caixas só vai para os seus contatos aceitos. Quem guarda não lê o conteúdo nem sabe quem
+              Quando você estiver offline, contatos aceitos que guardam mensagens recebem cópias cifradas para você, além dos
+              supernós da rede. A lista dessas caixas só vai para os seus contatos aceitos. Quem guarda não lê o conteúdo nem sabe quem
               mandou.
             </Text>
             {st.useContacts ? (

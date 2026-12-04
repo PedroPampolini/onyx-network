@@ -1,6 +1,7 @@
 # 0016 — Mensagens offline: supernó como mailbox (Fase 4a)
 
-**Status:** aceita · 2026-11-26 · implementa a primeira parte de [0006](0006-mensagens-offline.md)
+**Status:** aceita · 2026-11-26 · implementa a primeira parte de [0006](0006-mensagens-offline.md) · desde
+[0023](0023-mailbox-na-rede.md) a caixa fica nos K supernós da rede, não mais num supernó fixo
 
 ## Decisão
 A Fase 4 é dividida em:

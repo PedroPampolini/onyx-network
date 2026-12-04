@@ -4,10 +4,11 @@ import path from 'node:path';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 /**
- * O app.json traz a configuração pública (supernó principal). Por cima dela, sem ir para o git:
- *  - `supernode.local.json` (nesta pasta): seeds/onion do seu cluster local de desenvolvimento;
+ * O app.json traz a configuração pública: as sementes da rede de supernós (por onde o app entra; não existe supernó
+ * principal — ADR 0023). Por cima dela, sem ir para o git:
+ *  - `supernode.local.json` (nesta pasta): sementes do seu cluster local de desenvolvimento;
  *  - `ONYX_SUPERNODE` (variável de ambiente, JSON): usado pela pipeline de release.
- * Os dois aceitam o mesmo formato de `expo.extra.supernode`: { onion?, registryKey?, seeds? }.
+ * Os dois aceitam o mesmo formato de `expo.extra.supernode`: { seeds }.
  *
  * `ONYX_VERSION` (ex.: "0.2.1", vindo da tag v0.2.1 na release) define a versão e o versionCode do Android
  * (0.2.1 → 201; precisa sempre subir, senão o Android recusa a atualização).
