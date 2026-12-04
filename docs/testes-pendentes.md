@@ -1,20 +1,32 @@
 # Testes pendentes (para fazer nos celulares)
 
-Atualizado em 2026-12-02. Aparelhos: **A = S24+** e **B = Redmi Note 8 Pro**. Os itens são marcados aqui conforme
+Atualizado em 2026-12-04. Aparelhos: **A = S24+** e **B = Redmi Note 8 Pro**. Os itens são marcados aqui conforme
 forem testados.
 
 ## Antes de começar
-- [ ] **Instalar o APK** da branch `fase-5` nos dois aparelhos. Build `7ceb92cd`, disparado em 2026-12-02 a partir
-  do commit `49bb5b0` (fila de envio, adiantamento, loaders):
-  https://expo.dev/accounts/pedromendicino/projects/onyx/builds/7ceb92cd-a52d-419e-9e5c-7e103dc3628f
-  - Os builds `a37f6e98` (sem a fila de envio) e `100cbff2` (sem 5a–5e) estão **desatualizados**.
+- [ ] **Instalar o APK de desenvolvimento novo** nos dois aparelhos. Build `f213df5a`, disparado em 2026-12-04 a
+  partir da `main` (commit `a6ca727`: fila de envio, "Sem internet", ícone novo):
+  https://expo.dev/accounts/pedromendicino/projects/onyx/builds/f213df5a-dc88-4440-923d-7ae64f5a589a
+  - Os builds `7ceb92cd` (sem o "Sem internet"), `a37f6e98` e `100cbff2` estão **desatualizados**.
+  - Ele instala por cima do build de desenvolvimento anterior sem perder dados (mesma assinatura do EAS). **Não**
+    instala por cima do APK da release do GitHub (assinatura diferente).
 - [ ] **Começar do zero nos dois:** Configurações → Apps → Onyx → Armazenamento → Limpar dados.
   - O `@username` não existe mais (ADR 0021).
   - Anote as 24 palavras de A, que vão ser usadas no teste 2.
 - [ ] **No PC:** `cd supernode && npm start`. É o supernó de sempre: mailbox, backup e cartão. Ele também é
   uma rede de 1 supernó para perfis e busca.
-- [ ] **No PC:** Metro rodando (`cd app && npx expo start`).
+- [ ] **No PC:** Metro rodando (`cd app && npx expo start`). As sementes do cluster local ficam em
+  `app/supernode.local.json` (fora do git); sem esse arquivo, o app usa só o supernó do `app.json`.
 - [ ] Nos dois aparelhos: criar identidade, adicionar um ao outro pelo QR e trocar uma mensagem de cada lado.
+
+## Ordem sugerida (2 celulares, 2026-12-04)
+1. **"Sem internet"** (seção 11): rápido, só num aparelho.
+2. **Seção 1** (mailbox de amigos): com os dois recém-criados.
+3. **Seção 4** (perfil e tag nos dois), anotando o **tempo da tag no Redmi**; a foto grande (seção 9) entra aqui.
+4. **Seções 5 a 7** (seguir, posts, interações), agora **cruzadas**: B curte e responde um post de A, e A vê ≈ 1
+   curtida e a resposta nos próprios posts (e vice-versa).
+5. **Seções 2 e 3** (restaurar a frase em A e backup na rede): por último, porque restaurar apaga o aparelho.
+6. **Paginação do feed** (seção 11), se der tempo: precisa de mais de 20 posts.
 
 Se algo falhar: tire print do **Diagnóstico** dos dois aparelhos (ou copie o log) e me mande junto com o passo em
 que falhou.
@@ -26,7 +38,7 @@ celular busca, segue, lê, curte, responde e silencia como faria com uma pessoa 
 **Preparação (PC):**
 1. `cd supernode && npm start` (o supernó de sempre: mailbox e backup antigo) e, em outro terminal,
    `npm run cluster -- up 6`. Espere todos ficarem verdes no `npm run painel` (~3 min).
-2. Rode `npm run cluster -- seeds`, coloque a lista em `app/app.json → expo.extra.supernode.seeds` e reinicie o
+2. Rode `npm run cluster -- seeds`, coloque a lista em `app/supernode.local.json → seeds` (arquivo local, fora do git) e reinicie o
    Metro (`npx expo start`).
 3. Crie 2 "pessoas" de teste (a tag é gerada no PC, leva alguns segundos):
    ```
@@ -92,7 +104,7 @@ Roteiro completo: [fase-5.md → 5.0b](fase-5.md#50b--backup-na-rede-celulares-a
   - o teste 2 (restaurar) deve mostrar "restaurado(s) de rede (…)".
 - [ ] **Rede de verdade** (opcional, mais demorado):
   1. `npm run cluster -- up 6` e espere todos ficarem verdes no painel (`npm run painel`).
-  2. `npm run cluster -- seeds` → copie a lista para `app/app.json → expo.extra.supernode.seeds` e reinicie o
+  2. `npm run cluster -- seeds` → copie a lista para `app/supernode.local.json → seeds` (arquivo local, fora do git) e reinicie o
      Metro (mantenha o supernó de sempre rodando também).
   3. No Diagnóstico: `backup salvo na rede: snX, snY, snZ`.
   4. Painel → **Banco geral**: uma linha "backup" por aparelho, nos 3 de "deveria estar em", sem falta nem sobra.
@@ -183,7 +195,7 @@ Precisa do APK com a 5a.
   texto cortado, botão que não responde ou travamento (com print).
 - [ ] **Feed com a rede de vários supernós (pelo Tor de verdade):**
   1. Suba o cluster: `npm run cluster -- up 6`.
-  2. Rode `npm run cluster -- seeds` e coloque a lista em `app/app.json → expo.extra.supernode.seeds`. Reinicie o
+  2. Rode `npm run cluster -- seeds` e coloque a lista em `app/supernode.local.json → seeds` (arquivo local, fora do git). Reinicie o
      Metro e mantenha o supernó de sempre rodando.
   3. Repita as seções 4, 6 e 7 (perfil, posts, interações).
   4. Com o painel aberto, confira no Banco geral que perfil, nome, posts e interações estão nos 3 responsáveis.
@@ -218,13 +230,13 @@ Relatórios: `test-reports/2026-12-02_22-00-03/` e `test-reports/2026-12-02_23-2
 - filtro de palavras;
 - editar a bio;
 - no chat, tocar no nome abre o perfil;
-- **fila de envio sem rede (REDE-01, APK `7ceb92cd`):**
+- **fila de envio sem rede (REDE-01, APK `7ceb92cd`, commit `5773150`):**
   - o post aparece na hora;
   - falha em ~37 s e mostra "aguardando rede";
   - com a rede de volta, envia sozinho em ~25 s.
 
 **Falta testar:**
-- [ ] **APK novo com o "Sem internet"** (commit `de1b948`, build ainda não feito). Com a rede desligada:
+- [ ] **APK novo com o "Sem internet"** (commit `f5b3eb7`, build `f213df5a`). Com a rede desligada (modo avião):
   - o selo mostra "Sem internet";
   - a fila diz "sem internet: vai assim que a conexão voltar";
   - ao religar, envia em uns 3 s, sem esperar o intervalo;
