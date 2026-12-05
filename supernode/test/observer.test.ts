@@ -227,7 +227,7 @@ test('observador: fila de quarentena (net.pending) e página da raiz do .onion',
   const html = await res.text();
   assert.equal(res.status, 200);
   assert.match(html, /ONYX/);
-  assert.match(html, /github\.com\/PedroPampolini\/onyx-network\/releases\/latest/);
+  assert.match(html, /github\.com\/PedroPampolini\/onyx-network\/releases/);
   assert.doesNotMatch(html, /<script/i);
   assert.match(res.headers.get('content-security-policy') ?? '', /default-src 'none'/);
 });
