@@ -44,7 +44,10 @@
   .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
   .graphgrid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; }
   @media (max-width: 1000px) { .graphgrid { grid-template-columns: 1fr; } }
-  svg#g { width: 100%; height: 560px; background: var(--surface); border-radius: 6px; display: block; touch-action: none; }
+  svg#g { width: 100%; height: 560px; background: var(--surface); border-radius: 6px; display: block; touch-action: none; cursor: grab; user-select: none; }
+  svg#g g[data-key] { cursor: pointer; }
+  .gtools { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .gtools button { width: 30px; height: 30px; padding: 0; font-size: 16px; line-height: 1; opacity: .85; }
   svg text { fill: var(--text); font: 13px system-ui; pointer-events: none; }
   svg .ax { fill: var(--dim); font: 11px system-ui; }
   .legend { color: var(--dim); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
@@ -90,7 +93,8 @@
       <div class="box">
         <h3>Quem conhece quem <span class="dim" id="gsub"></span>
           <span style="float:right" class="dim">cor por <select id="cmode" onchange="localStorage.setItem('obs.cmode', this.value); draw()"><option value="state">estado</option><option value="version">versão</option></select></span></h3>
-        <svg id="g"></svg>
+        <div style="position:relative"><svg id="g"></svg>
+          <div class="gtools"><button title="aproximar" onclick="zoomBy(1.3)">+</button><button title="afastar" onclick="zoomBy(1 / 1.3)">−</button><button title="centralizar nos supernós (ou duplo clique no fundo)" onclick="fitView()">⌖</button></div></div>
         <div class="legend" id="glegend"></div>
       </div>
       <div>
@@ -248,7 +252,7 @@ function layout(iter) {
   savePos();
 }
 function savePos() { const o = {}; for (const [k, p] of Object.entries(pos)) o[k] = { x: Math.round(p.x), y: Math.round(p.y), pin: p.pin }; localStorage.setItem('obs.pos', JSON.stringify(o)); }
-function relayout() { for (const k of Object.keys(pos)) delete pos[k]; sig = ''; graph(); }
+function relayout() { for (const k of Object.keys(pos)) delete pos[k]; sig = ''; graph(); fitView(); }
 function graph() {
   for (const n of S.nodes) if (!pos[n.key]) {
     const from = S.edges.find((e) => e.b === n.key && pos[e.a]);
@@ -279,24 +283,64 @@ function draw() {
     const dead = mode === 'version' && n.alive === false ? `<text x="${p.x}" y="${p.y + 5}" text-anchor="middle" style="font-weight:700;fill:#fff">✖</text>` : '';
     return `<g data-key="${n.key}" style="cursor:pointer">${box}<circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${fill}" stroke="${sel ? '#fff' : n.exploredAt ? 'var(--surface)' : 'var(--dim)'}" stroke-width="${sel ? 3 : 2}" stroke-dasharray="${n.exploredAt || sel ? '' : '3 3'}"/>${dead}<text x="${p.x}" y="${p.y + r + 15}" text-anchor="middle">${esc(n.name)}</text></g>`;
   }).join('');
-  el('g').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  applyView();
   el('g').innerHTML = lines + dots;
   el('gsub').textContent = `— ${ns.length} supernó(s), ${S.d.mutual.size} ligação(ões) mútua(s)`;
-  const common = `<span><b style="border:2px dashed var(--dim)"></b>nunca explorado</span><span><i style="border-color:#7d8796"></i>os dois se conhecem</span><span><i style="border-color:#4a515c;border-top-style:dotted"></i>só um lado (visto pelo observador)</span>${boxKeys.size ? '<span><b style="border:2px solid var(--warning)"></b>caixa consultada</span>' : ''}<span>tamanho = quantos o conhecem · arraste para mover · clique para ver</span>`;
+  const common = `<span><b style="border:2px dashed var(--dim)"></b>nunca explorado</span><span><i style="border-color:#7d8796"></i>os dois se conhecem</span><span><i style="border-color:#4a515c;border-top-style:dotted"></i>só um lado (visto pelo observador)</span>${boxKeys.size ? '<span><b style="border:2px solid var(--warning)"></b>caixa consultada</span>' : ''}<span>tamanho = quantos o conhecem · clique num supernó para ver · arraste o supernó para movê-lo · arraste o fundo para mover a visão · roda do mouse = zoom · duplo clique no fundo centraliza</span>`;
   el('glegend').innerHTML = (mode === 'version'
     ? S.d.vorder.slice(0, 3).map((v) => `<span><b style="background:${vcolor(v)}"></b>${esc(v)}</span>`).join('') + (S.d.vorder.length > 3 ? '<span><b style="background:var(--vother)"></b>outras</span>' : '') + '<span>✖ fora do ar</span>'
     : '<span><b style="background:var(--accent)"></b>vivo</span><span><b style="background:var(--critical)"></b>✖ fora do ar</span><span><b style="background:#555"></b>sem teste</span>') + common;
 }
-let drag = null;
-const svgPt = (ev) => { const r = el('g').getBoundingClientRect(); const s = Math.max(W / r.width, H / r.height); return { x: W / 2 + (ev.clientX - r.left - r.width / 2) * s, y: H / 2 + (ev.clientY - r.top - r.height / 2) * s }; };
-el('g').addEventListener('pointerdown', (ev) => { const g = ev.target.closest('g[data-key]'); if (!g) return; drag = { key: g.dataset.key, moved: false, x: ev.clientX, y: ev.clientY }; el('g').setPointerCapture(ev.pointerId); });
+// Visão (pan/zoom): o viewBox mostra a janela {x, y, k} do mundo W×H. Guardada entre recargas.
+let view = JSON.parse(localStorage.getItem('obs.view') || 'null') || { x: 0, y: 0, k: 1 };
+const vb = () => ({ x: view.x, y: view.y, w: W / view.k, h: H / view.k });
+function applyView() { const v = vb(); el('g').setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); localStorage.setItem('obs.view', JSON.stringify(view)); }
+/** Tela → mundo, considerando o viewBox atual (preserveAspectRatio padrão: centralizado e inteiro na área). */
+const svgPt = (ev) => { const r = el('g').getBoundingClientRect(), v = vb(); const s = Math.max(v.w / r.width, v.h / r.height); return { x: v.x + v.w / 2 + (ev.clientX - r.left - r.width / 2) * s, y: v.y + v.h / 2 + (ev.clientY - r.top - r.height / 2) * s }; };
+/** Centraliza nos supernós (com margem), ou volta à visão inicial se não houver nenhum. */
+function fitView() {
+  const ps = S ? S.nodes.map((n) => pos[n.key]).filter(Boolean) : [];
+  if (!ps.length) { view = { x: 0, y: 0, k: 1 }; return applyView(); }
+  const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y), pad = 90;
+  const w = Math.max(...xs) - Math.min(...xs) + 2 * pad, h = Math.max(...ys) - Math.min(...ys) + 2 * pad;
+  const k = Math.min(3, Math.max(0.2, Math.min(W / w, H / h)));
+  const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+  view = { x: cx - W / k / 2, y: cy - H / k / 2, k }; applyView();
+}
+function zoomBy(f) {
+  const old = vb(), cx = old.x + old.w / 2, cy = old.y + old.h / 2;
+  view.k = Math.min(6, Math.max(0.15, view.k * f));
+  view.x = cx - W / view.k / 2; view.y = cy - H / view.k / 2; applyView();
+}
+let drag = null, pan = null;
+el('g').addEventListener('pointerdown', (ev) => {
+  const g = ev.target.closest('g[data-key]');
+  el('g').setPointerCapture(ev.pointerId);
+  if (g) { drag = { key: g.dataset.key, moved: false, x: ev.clientX, y: ev.clientY }; return; }
+  // Fundo: arrastar move a visão.
+  pan = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y }; el('g').style.cursor = 'grabbing'; hideTip();
+});
+el('g').addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  const p = svgPt(ev), old = vb();
+  view.k = Math.min(6, Math.max(0.15, view.k * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  const nw = W / view.k, nh = H / view.k;
+  // O ponto sob o cursor fica parado.
+  view.x = p.x - (p.x - old.x) * (nw / old.w); view.y = p.y - (p.y - old.y) * (nh / old.h);
+  applyView();
+}, { passive: false });
+el('g').addEventListener('dblclick', (ev) => { if (!ev.target.closest('g[data-key]')) fitView(); });
 el('g').addEventListener('pointermove', (ev) => {
+  if (pan) {
+    const r = el('g').getBoundingClientRect(), v = vb(), s = Math.max(v.w / r.width, v.h / r.height);
+    view.x = pan.vx - (ev.clientX - pan.x) * s; view.y = pan.vy - (ev.clientY - pan.y) * s; applyView(); return;
+  }
   if (!drag) { const g = ev.target.closest && ev.target.closest('g[data-key]'); const n = g && nodeBy(g.dataset.key); if (n) showTip(ev, `<b>${esc(n.name)}</b><br>${n.alive === null ? '? sem teste' : n.alive ? '● vivo' : '✖ fora do ar'}${n.rtt != null ? ' · ' + n.rtt + ' ms' : ''}<br>versão ${esc(nver(n))}`); else hideTip(); return; }
   if (!drag.moved && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 4) return;
   hideTip(); const p = svgPt(ev); Object.assign(pos[drag.key], { x: p.x, y: p.y, pin: true }); drag.moved = true; draw();
 });
 el('g').addEventListener('pointerleave', hideTip);
-el('g').addEventListener('pointerup', () => { if (!drag) return; if (!drag.moved) { selKey = drag.key; tl = null; selPanel(); draw(); } else savePos(); drag = null; });
+el('g').addEventListener('pointerup', () => { if (pan) { pan = null; el('g').style.cursor = ''; return; } if (!drag) return; if (!drag.moved) { selKey = drag.key; tl = null; selPanel(); draw(); } else savePos(); drag = null; });
 
 function nodeBy(key) { return S && S.nodes.find((n) => n.key === key); }
 let tl = null; // linha do tempo do selecionado { key, at, hours }
