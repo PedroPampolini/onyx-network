@@ -4,7 +4,8 @@
  * desenhado aqui e a animação é só CSS. Nada sobre usuários; só o nome do supernó.
  */
 export const REPO_URL = 'https://github.com/PedroPampolini/onyx-network';
-export const DOWNLOAD_URL = `${REPO_URL}/releases/latest`;
+// /releases (não /releases/latest): as versões 0.x saem como pre-release, e "latest" ignora pre-releases.
+export const DOWNLOAD_URL = `${REPO_URL}/releases`;
 
 /** Cabeçalhos da página: nada de script, imagem, formulário ou moldura; nenhum referer para o GitHub. */
 export const LANDING_HEADERS = {
