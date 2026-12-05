@@ -36,7 +36,12 @@ const IN = [
   [400, 447],
 ];
 const pts = (p: number[][]) => p.map(([x, y]) => `${x},${y}`).join(' ');
-const spokes = IN.map(([x, y], i) => `<line class="spoke" style="animation-delay:${(0.7 + i * 0.09).toFixed(2)}s" x1="${x}" y1="${y}" x2="${OUT[i][0]}" y2="${OUT[i][1]}"/>`).join('');
+// Arestas: barras retas do vértice da mesa ao vértice da borda; as pontas ficam escondidas sob a borda e a mesa.
+const spokes = IN.map(([x, y], i) => `<line class="spoke" style="animation-delay:${(0.75 + i * 0.08).toFixed(2)}s" x1="${x}" y1="${y}" x2="${OUT[i][0]}" y2="${OUT[i][1]}"/>`).join('');
+// Borda animada: o traço começa no meio do lado direito (emenda num trecho reto, nunca num vértice).
+const mid = (a: number[], b: number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+const RING = [mid(OUT[1], OUT[2]), OUT[2], OUT[3], OUT[4], OUT[5], OUT[0], OUT[1], mid(OUT[1], OUT[2])];
+const ringPath = 'M' + RING.map(([x, y]) => `${x},${y}`).join(' L') + 'Z';
 
 export function landingPage(nodeName: string): string {
   const name = esc(nodeName);
@@ -56,10 +61,11 @@ export function landingPage(nodeName: string): string {
   main { text-align: center; padding: 32px 20px; max-width: 520px; }
   .logo { width: 168px; height: 168px; margin: 0 auto 18px; filter: drop-shadow(0 0 18px rgba(255,255,255,.10)); }
   .logo svg { width: 100%; height: 100%; overflow: visible; }
-  .edge { fill: none; stroke: #fff; stroke-width: 40; stroke-linejoin: round; stroke-dasharray: 2100; stroke-dashoffset: 2100;
+  .edge { fill: none; stroke: #fff; stroke-width: 44; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 2100; stroke-dashoffset: 2100;
     animation: draw 1.4s cubic-bezier(.6,.1,.2,1) forwards; }
-  .spoke { stroke: #fff; stroke-width: 26; stroke-linecap: butt; opacity: 0; animation: fade .5s ease-out forwards; }
-  .gap { stroke: #08090b; stroke-width: 46; }
+  /* Depois de desenhada, a borda vira um hexágono sólido (sem emenda nenhuma). */
+  .ring { fill: none; stroke: #fff; stroke-width: 44; stroke-linejoin: round; opacity: 0; animation: fade .2s linear 1.35s forwards; }
+  .spoke { stroke: #fff; stroke-width: 30; stroke-linecap: butt; opacity: 0; animation: fade .45s ease-out forwards; }
   .table { fill: #fff; transform-origin: 512px 512px; transform: scale(0); animation: pop .6s cubic-bezier(.3,1.5,.5,1) 1.25s forwards, breathe 4s ease-in-out 2.2s infinite; }
   .sheen { fill: url(#sh); mix-blend-mode: overlay; transform: translateX(-700px); animation: sheen 6s ease-in-out 2.4s infinite; }
   h1 { font-size: 44px; letter-spacing: .32em; margin: 0 0 4px; padding-left: .32em; font-weight: 600; opacity: 0; animation: rise .7s ease-out 1.5s forwards; }
@@ -75,11 +81,11 @@ export function landingPage(nodeName: string): string {
   @keyframes draw { to { stroke-dashoffset: 0; } }
   @keyframes fade { to { opacity: 1; } }
   @keyframes pop { to { transform: scale(1); } }
-  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .78; } }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .86; } }
   @keyframes sheen { 0% { transform: translateX(-700px); } 45%, 100% { transform: translateX(700px); } }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) {
-    .edge, .spoke, .table, h1, .tag, .cta, footer { animation: none; opacity: 1; transform: none; stroke-dashoffset: 0; }
+    .edge, .ring, .spoke, .table, h1, .tag, .cta, footer { animation: none; opacity: 1; transform: none; stroke-dashoffset: 0; }
     .sheen { display: none; }
   }
 </style>
@@ -94,9 +100,9 @@ export function landingPage(nodeName: string): string {
         </linearGradient>
         <clipPath id="cut"><polygon points="${pts(OUT)}"/></clipPath>
       </defs>
-      <g class="gaps">${IN.map(([x, y], i) => `<line class="gap" x1="${x}" y1="${y}" x2="${OUT[i][0]}" y2="${OUT[i][1]}"/>`).join('')}</g>
       ${spokes}
-      <polygon class="edge" points="${pts(OUT)}"/>
+      <path class="edge" d="${ringPath}"/>
+      <polygon class="ring" points="${pts(OUT)}"/>
       <polygon class="table" points="${pts(IN)}"/>
       <g clip-path="url(#cut)"><rect class="sheen" x="200" y="120" width="260" height="800" transform="skewX(-18)"/></g>
     </svg>
