@@ -14,22 +14,37 @@
   header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
   header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
   .dim { color: var(--dim); font-size: 12px; }
-  main { padding: 16px; max-width: 1200px; margin: 0 auto; }
+  main { padding: 16px; max-width: 1400px; margin: 0 auto; }
   .cards { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 150px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 140px; }
   .card .v { font-size: 22px; font-weight: 600; } .card .k { color: var(--dim); font-size: 12px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 14px; min-width: 0; }
   .box h3 { margin: 0 0 8px; font-size: 13px; color: var(--dim); font-weight: 600; }
   button, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
-  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); } button:disabled { opacity: .5; cursor: default; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--dim); font-weight: 500; } td.mono { font-family: var(--mono); font-size: 12px; }
+  th { color: var(--dim); font-weight: 500; } th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--text); }
+  td.mono { font-family: var(--mono); font-size: 12px; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel2); }
   .tag { padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
   .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
-  pre { margin: 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; background: #0a0c0f; border-radius: 6px; padding: 8px; min-height: 60px; max-height: 50vh; overflow: auto; }
-  .row { display: flex; gap: 6px; flex-wrap: wrap; } .row input { flex: 1; min-width: 200px; font-family: var(--mono); }
+  pre { margin: 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; background: #0a0c0f; border-radius: 6px; padding: 8px; min-height: 40px; max-height: 60vh; overflow: auto; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .row input { flex: 1; min-width: 200px; font-family: var(--mono); }
   .tablewrap { overflow-x: auto; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; color: var(--dim); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+  .graphgrid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; }
+  @media (max-width: 1000px) { .graphgrid { grid-template-columns: 1fr; } }
+  svg#g { width: 100%; height: 560px; background: #0a0c0f; border-radius: 6px; display: block; touch-action: none; }
+  svg text { fill: var(--text); font: 13px system-ui; pointer-events: none; }
+  .legend { color: var(--dim); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+  .legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+  .legend b { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: middle; margin-right: 5px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0 0 10px; font-size: 13px; }
+  dt { color: var(--dim); } dd { margin: 0; word-break: break-all; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .quick button { font-size: 12px; padding: 3px 8px; font-family: var(--mono); }
 </style>
 </head>
 <body>
@@ -40,50 +55,259 @@
 </header>
 <main>
   <div class="cards" id="cards"></div>
-  <div class="box"><h3>Versões</h3><div id="vers" class="row"></div></div>
-  <div class="box"><h3>Saúde de um autor (cabeça nos 3 responsáveis → corrente)</h3>
-    <div class="row"><input id="author" placeholder="chave completa do autor (43 caracteres)" onkeydown="if(event.key==='Enter')author()"><button onclick="author()">Ler</button></div>
+  <div class="tabs">
+    <button data-tab="grafo" onclick="tab('grafo')">Grafo</button>
+    <button data-tab="status" onclick="tab('status')">Status</button>
+    <button data-tab="consultas" onclick="tab('consultas')">Consultas</button>
   </div>
-  <div class="box"><h3>Resultado</h3><pre id="out">As ações abaixo fazem consultas pequenas e limitadas à rede (não um broadcast).</pre></div>
-  <div class="box"><h3>Supernós vistos <span class="dim" id="hint"></span></h3><div class="tablewrap" id="nodes"></div></div>
+
+  <section id="t-grafo">
+    <div class="graphgrid">
+      <div class="box">
+        <h3>Quem conhece quem <span class="dim" id="gsub"></span></h3>
+        <svg id="g"></svg>
+        <div class="legend">
+          <span><b style="background:var(--accent)"></b>vivo</span><span><b style="background:var(--bad)"></b>fora do ar</span><span><b style="background:#555"></b>sem teste</span>
+          <span><b style="border:2px dashed var(--dim)"></b>nunca explorado</span>
+          <span><i style="border-color:var(--ok)"></i>os dois se conhecem</span><span><i style="border-color:var(--dim);border-top-style:dotted"></i>só um lado (visto pelo observador)</span>
+          <span>arraste para mover · clique para ver</span>
+        </div>
+      </div>
+      <div>
+        <div class="box" id="sel"><h3>Supernó</h3><p class="dim">Clique num supernó do grafo.</p></div>
+        <div class="box"><h3>Rede</h3>
+          <div class="row"><button onclick="q('explorar novos')">Explorar não explorados (até 8)</button><button onclick="step()">Dar um passo</button></div>
+          <div class="row" style="margin-top:6px"><button onclick="relayout()">Reorganizar grafo</button></div>
+        </div>
+        <div class="box"><h3>Resultado</h3><pre id="out">As ações fazem consultas pequenas e limitadas à rede (nunca um broadcast).</pre></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="t-status" hidden>
+    <div class="box">
+      <h3>Supernós conhecidos <span class="dim">— status vem de net.status (1 supernó por passo, ou pelo botão); "apps" é uma faixa, nunca quem nem quantos exatamente</span></h3>
+      <div class="row" style="margin-bottom:8px"><button onclick="q('status todos')">Atualizar status de todos (até 16)</button><span class="dim" id="ssub"></span></div>
+      <div class="tablewrap" id="stable"></div>
+    </div>
+    <div class="box"><h3>Versões</h3><div id="vers" class="row"></div></div>
+  </section>
+
+  <section id="t-consultas" hidden>
+    <div class="box">
+      <h3>Consulta <span class="dim">— Enter roda · ↑/↓ histórico · "ajuda" lista tudo</span></h3>
+      <div class="row"><input id="qin" placeholder="nos onde vivo = sim ordenar rtt desc" onkeydown="qkey(event)"><button onclick="q(el('qin').value)">Rodar</button></div>
+      <div class="quick" id="quick"></div>
+    </div>
+    <div class="box"><h3>Resultado <span class="dim" id="qtime"></span></h3><div id="qout"><pre>Digite "ajuda".</pre></div></div>
+  </section>
 </main>
 <script>
 const el = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ago = (t, now) => { if (!t) return '—'; const s = Math.round((now - t) / 1000); return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d'; };
+const dur = (s) => s == null ? '—' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d';
 async function api(path, body) { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return r.json(); }
 const out = (t) => (el('out').textContent = t);
 
+let S = null; // último /api/state
+let selKey = null;
+let curTab = localStorage.getItem('obs.tab') || 'grafo';
+
+function tab(t) {
+  curTab = t; localStorage.setItem('obs.tab', t);
+  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === t);
+  for (const s of ['grafo', 'status', 'consultas']) el('t-' + s).hidden = s !== t;
+  if (t === 'consultas') el('qin').focus();
+  render();
+}
+
+// ---------------------------------------------------------------- dados derivados
+function derive(s) {
+  const mutual = new Set(), out = {}, inn = {};
+  const set = new Set(s.edges.map((e) => e.a + '|' + e.b));
+  for (const e of s.edges) {
+    out[e.a] = (out[e.a] || 0) + 1; inn[e.b] = (inn[e.b] || 0) + 1;
+    if (set.has(e.b + '|' + e.a)) mutual.add([e.a, e.b].sort().join('|'));
+  }
+  // Componentes (sem direção): mais de 1 = a rede vista está partida.
+  const parent = {}; const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+  for (const n of s.nodes) parent[n.key] = n.key;
+  for (const e of s.edges) if (parent[e.a] && parent[e.b]) parent[find(e.a)] = find(e.b);
+  const comps = new Set(s.nodes.map((n) => find(n.key))).size;
+  return { mutual, out, inn, comps };
+}
+
 async function refresh() {
   let s; try { s = await api('/api/state'); } catch { el('sub').textContent = 'observador fora do ar'; return; }
-  el('sub').textContent = `${s.direct ? 'cluster local (sem Tor)' : 'pelo Tor'} · ${s.seeds} semente(s) · um passo a cada ${s.every / 1000} s${s.lastStep ? ` · último passo há ${ago(s.lastStep.at, s.now)}: ${s.lastStep.text}` : ''}`;
+  S = s; S.d = derive(s);
+  el('sub').textContent = `${s.direct ? 'cluster local (sem Tor)' : 'pelo Tor'} · ${s.seeds} semente(s) · um passo a cada ${s.every / 1000} s${s.busy ? ' · trabalhando…' : ''}${s.lastStep ? ` · último passo há ${ago(s.lastStep.at, s.now)}: ${s.lastStep.text}` : ''}`;
   const card = (k, v, extra = '') => `<div class="card"><div class="v">${v}</div><div class="k">${k}${extra}</div></div>`;
+  const withStatus = s.nodes.filter((n) => n.status);
+  const recs = withStatus.reduce((a, n) => a + (n.status.records?.n || 0), 0);
   el('cards').innerHTML =
-    card('tamanho estimado da rede', s.estimate === null ? '—' : '≈ ' + s.estimate, ` <span title="distância até os mais próximos de IDs aleatórios">(${s.samples} amostras)</span>`) +
-    card('supernós já vistos', s.seen) +
-    card('vivos (último teste)', `<span class="ok">${s.alive}</span>`) +
-    card('fora do ar (último teste)', `<span class="${s.dead ? 'bad' : ''}">${s.dead}</span>`) +
-    card('ainda sem teste', s.unchecked) +
-    `<div class="card"><button onclick="step()">Dar um passo agora</button><div class="k" style="margin-top:6px">1 busca + 2 testes de vida</div></div>`;
+    card('tamanho estimado', s.estimate === null ? '—' : '≈ ' + s.estimate, ` <span title="distância até os mais próximos de IDs aleatórios">(${s.samples} amostras)</span>`) +
+    card('supernós vistos', s.seen) +
+    card('vivos', `<span class="ok">${s.alive}</span>`) +
+    card('fora do ar', `<span class="${s.dead ? 'bad' : ''}">${s.dead}</span>`) +
+    card('sem teste', s.unchecked) +
+    card('pedaços da rede', `<span class="${S.d.comps > 1 ? 'warn' : ''}">${S.d.comps}</span>`, ' <span title="componentes do grafo visto; mais de 1 pode ser só falta de explorar">(1 = conectada)</span>') +
+    card('registros guardados', withStatus.length ? recs : '—', ` <span>(soma de ${withStatus.length} com status; há cópias)</span>`);
   el('vers').innerHTML = Object.entries(s.versions).map(([v, n]) => `<span class="tag">${esc(v)}: ${n}</span>`).join(' ') || '<span class="dim">—</span>';
-  el('hint').textContent = '— "vivo" vem do último teste de vida; "divulgação" pergunta a até 8 supernós se o conhecem';
-  el('nodes').innerHTML = s.nodes.length ? `<table><tr><th>nome</th><th>vivo</th><th>visto pela 1ª vez</th><th>último visto</th><th>último teste</th><th>versão</th><th>endereço</th><th></th></tr>` +
-    s.nodes.map((n) => `<tr><td><b>${esc(n.name)}</b></td><td>${n.alive === null ? '<span class="tag">?</span>' : n.alive ? '<span class="tag ok">sim</span>' : '<span class="tag bad">não</span>'}</td>
-      <td>há ${ago(n.firstSeen, s.now)}</td><td>há ${ago(n.lastSeen, s.now)}</td><td>${n.lastCheck ? 'há ' + ago(n.lastCheck, s.now) : '—'}</td><td>${esc(n.ver)}</td>
-      <td class="mono">${esc(n.addr)}</td><td><button onclick="check('${n.key}','${esc(n.name)}')">testar</button> <button onclick="prop('${n.key}','${esc(n.name)}')">divulgação</button></td></tr>`).join('') + '</table>'
-    : '<p class="dim">Nenhum supernó visto ainda. O primeiro passo pede a lista às sementes.</p>';
+  render();
+}
+function render() {
+  if (!S) return;
+  if (curTab === 'grafo') { graph(); selPanel(); }
+  if (curTab === 'status') statusTable();
+}
+
+// ---------------------------------------------------------------- grafo (força simples, posições guardadas)
+const pos = JSON.parse(localStorage.getItem('obs.pos') || '{}');
+let sig = '';
+const W = 1000, H = 640;
+function layout(iter) {
+  const ns = S.nodes, es = S.edges.filter((e) => pos[e.a] && pos[e.b]);
+  for (let it = 0; it < iter; it++) {
+    const t = 1 - it / iter;
+    for (const a of ns) { const p = pos[a.key]; p.fx = 0; p.fy = 0; }
+    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
+      const p = pos[ns[i].key], q2 = pos[ns[j].key]; let dx = p.x - q2.x, dy = p.y - q2.y; let d2 = dx * dx + dy * dy || 0.01;
+      const f = 20000 / d2; const d = Math.sqrt(d2); dx /= d; dy /= d;
+      if (!p.pin) { p.fx += dx * f; p.fy += dy * f; } if (!q2.pin) { q2.fx -= dx * f; q2.fy -= dy * f; }
+    }
+    for (const e of es) {
+      const p = pos[e.a], q2 = pos[e.b]; const dx = q2.x - p.x, dy = q2.y - p.y; const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const f = (d - 200) * 0.05;
+      if (!p.pin) { p.fx += dx / d * f; p.fy += dy / d * f; } if (!q2.pin) { q2.fx -= dx / d * f; q2.fy -= dy / d * f; }
+    }
+    for (const a of ns) {
+      const p = pos[a.key]; if (p.pin) continue;
+      p.fx += (W / 2 - p.x) * 0.01; p.fy += (H / 2 - p.y) * 0.01;
+      const m = Math.min(1, 20 * t / (Math.hypot(p.fx, p.fy) || 1));
+      p.x += p.fx * m; p.y += p.fy * m;
+      p.x = Math.max(30, Math.min(W - 30, p.x)); p.y = Math.max(30, Math.min(H - 30, p.y));
+    }
+  }
+  savePos();
+}
+function savePos() { const o = {}; for (const [k, p] of Object.entries(pos)) o[k] = { x: Math.round(p.x), y: Math.round(p.y), pin: p.pin }; localStorage.setItem('obs.pos', JSON.stringify(o)); }
+function relayout() { for (const k of Object.keys(pos)) delete pos[k]; sig = ''; graph(); }
+function graph() {
+  const ns = S.nodes;
+  // Supernó novo nasce perto de quem o conhece.
+  for (const n of ns) if (!pos[n.key]) {
+    const from = S.edges.find((e) => e.b === n.key && pos[e.a]);
+    const b = from ? pos[from.a] : { x: W / 2, y: H / 2 };
+    pos[n.key] = { x: b.x + (Math.random() - .5) * 80, y: b.y + (Math.random() - .5) * 80 };
+  }
+  const s2 = ns.map((n) => n.key).join(',') + '#' + S.edges.length;
+  if (s2 !== sig) { sig = s2; layout(220); }
+  draw();
+}
+function draw() {
+  const ns = S.nodes, byKey = Object.fromEntries(ns.map((n) => [n.key, n]));
+  const done = new Set(); let lines = '';
+  for (const e of S.edges) {
+    const k = [e.a, e.b].sort().join('|'); if (done.has(k) || !pos[e.a] || !pos[e.b]) continue; done.add(k);
+    const mutual = S.d.mutual.has(k); const old = S.now - e.seen > 86400e3;
+    const hl = selKey && (e.a === selKey || e.b === selKey);
+    const [p, q2] = [pos[e.a], pos[e.b]];
+    lines += `<line x1="${p.x}" y1="${p.y}" x2="${q2.x}" y2="${q2.y}" stroke="${mutual ? 'var(--ok)' : 'var(--dim)'}" stroke-width="${hl ? 2.6 : 1.4}" stroke-dasharray="${mutual ? '' : '2 4'}" opacity="${old ? .3 : hl ? 1 : .7}"/>`;
+  }
+  const dots = ns.map((n) => {
+    const p = pos[n.key]; const fill = n.alive === true ? 'var(--accent)' : n.alive === false ? 'var(--bad)' : '#555';
+    const sel = n.key === selKey; const r = 13 + Math.min(10, (S.d.inn[n.key] || 0) * 1.2);
+    return `<g data-key="${n.key}" style="cursor:pointer"><circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${fill}" stroke="${sel ? '#fff' : n.exploredAt ? '#0d0f12' : 'var(--dim)'}" stroke-width="${sel ? 3 : 2}" stroke-dasharray="${n.exploredAt || sel ? '' : '3 3'}"/><text x="${p.x}" y="${p.y + r + 13}" text-anchor="middle">${esc(n.name)}</text></g>`;
+  }).join('');
+  el('g').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  el('g').innerHTML = lines + dots;
+  el('gsub').textContent = `— ${ns.length} supernó(s), ${S.d.mutual.size} ligação(ões) mútua(s)`;
+}
+// Arrastar e clicar.
+let drag = null;
+const svgPt = (ev) => { const r = el('g').getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width * W, y: (ev.clientY - r.top) / r.height * H }; };
+el('g').addEventListener('pointerdown', (ev) => { const g = ev.target.closest('g[data-key]'); if (!g) return; drag = { key: g.dataset.key, moved: false, x: ev.clientX, y: ev.clientY }; el('g').setPointerCapture(ev.pointerId); });
+el('g').addEventListener('pointermove', (ev) => { if (!drag || (!drag.moved && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 4)) return; const p = svgPt(ev); Object.assign(pos[drag.key], { x: p.x, y: p.y, pin: true }); drag.moved = true; draw(); });
+el('g').addEventListener('pointerup', () => { if (!drag) return; if (!drag.moved) { selKey = drag.key; selPanel(); draw(); } else savePos(); drag = null; });
+
+function nodeBy(key) { return S && S.nodes.find((n) => n.key === key); }
+function selPanel() {
+  const n = nodeBy(selKey); if (!n) return;
+  const s = n.status || {};
+  const disp = n.checks24h.n ? Math.round(100 * n.checks24h.ok / n.checks24h.n) + '% de ' + n.checks24h.n : '—';
+  el('sel').innerHTML = `<h3>${esc(n.name)}</h3><dl>
+    <dt>vivo</dt><dd>${n.alive === null ? '?' : n.alive ? '<span class="ok">sim</span>' : '<span class="bad">não</span>'} ${n.lastCheck ? '<span class="dim">(teste há ' + ago(n.lastCheck, S.now) + ')</span>' : ''}</dd>
+    <dt>resposta</dt><dd>${n.rtt != null ? n.rtt + ' ms' : '—'}</dd>
+    <dt>disponível 24 h</dt><dd>${disp}</dd>
+    <dt>conhece / é conhecido</dt><dd>${S.d.out[n.key] || 0} / ${S.d.inn[n.key] || 0} ${n.exploredAt ? '<span class="dim">(explorado há ' + ago(n.exploredAt, S.now) + ')</span>' : '<span class="warn">nunca explorado</span>'}</dd>
+    ${n.status ? `<dt>pares</dt><dd>${s.peers?.active ?? '—'} ativos, ${s.peers?.probation ?? 0} em quarentena</dd>
+    <dt>registros</dt><dd>${s.records?.n ?? '—'} (${s.records ? Math.round(s.records.bytes / 1024) + ' KB' : ''})</dd>
+    <dt>apps conectados</dt><dd>${esc(s.apps ?? '—')}</dd><dt>leituras 10 min</dt><dd>${esc(s.reads10m ?? '—')}</dd>
+    <dt>no ar há</dt><dd>${dur(s.uptimeS)}</dd>` : `<dt>status</dt><dd class="dim">${n.statusAt ? 'supernó antigo (sem net.status)' : 'ainda não pedido'}</dd>`}
+    <dt>versão</dt><dd>${esc(s.version || n.ver)}</dd>
+    <dt>.onion</dt><dd class="mono">${esc(n.addr)}</dd><dt>chave</dt><dd class="mono">${esc(n.key)}</dd></dl>
+    <div class="row"><button onclick="act('explorar')">Explorar vizinhos</button><button onclick="act('status')">Status</button><button onclick="act('testar')">Testar</button><button onclick="act('divulgacao')">Divulgação</button><button onclick="act('historico')">Histórico</button></div>`;
+}
+async function act(what) { const n = nodeBy(selKey); if (!n) return; await q(`${what} ${n.key}`, true); }
+
+// ---------------------------------------------------------------- status
+let sortBy = localStorage.getItem('obs.sort') || 'nome', sortDesc = false;
+function statusTable() {
+  const rows = S.nodes.map((n) => { const s = n.status || {}; return {
+    key: n.key, nome: n.name, vivo: n.alive, disp: n.checks24h.n ? Math.round(100 * n.checks24h.ok / n.checks24h.n) : null, rtt: n.rtt,
+    pares: s.peers?.active ?? null, quar: s.peers?.probation ?? null, regs: s.records?.n ?? null, apps: s.apps ?? null, leit: s.reads10m ?? null,
+    up: s.uptimeS ?? null, ver: s.version || n.ver, stat: n.statusAt, viz: (S.d.out[n.key] || 0), con: (S.d.inn[n.key] || 0), addr: n.addr, old: !!n.statusAt && !n.status }; });
+  const band = (v) => v == null ? -1 : v === '<5' ? 0 : parseInt(v);
+  rows.sort((a, b) => { let x = a[sortBy], y = b[sortBy]; if (sortBy === 'apps' || sortBy === 'leit') { x = band(x); y = band(y); } if (x === y) return 0; if (x == null) return 1; if (y == null) return -1; const c = typeof x === 'number' || typeof x === 'boolean' ? (x > y ? 1 : -1) : String(x).localeCompare(String(y)); return sortDesc ? -c : c; });
+  const H = [['nome', 'nome'], ['vivo', 'vivo'], ['disp', 'disp. 24 h'], ['rtt', 'resposta'], ['pares', 'pares'], ['quar', 'quarentena'], ['regs', 'registros'], ['apps', 'apps'], ['leit', 'leituras 10 min'], ['up', 'no ar há'], ['ver', 'versão'], ['viz', 'conhece'], ['con', 'conhecido por'], ['stat', 'status há'], ['addr', 'endereço']];
+  el('stable').innerHTML = `<table><tr>${H.map(([k, t]) => `<th class="sort" onclick="sortCol('${k}')">${t}${sortBy === k ? (sortDesc ? ' ▾' : ' ▴') : ''}</th>`).join('')}</tr>` +
+    rows.map((r) => `<tr class="click" onclick="selKey='${r.key}';tab('grafo')"><td><b>${esc(r.nome)}</b></td>
+      <td>${r.vivo === null ? '<span class="tag">?</span>' : r.vivo ? '<span class="tag ok">sim</span>' : '<span class="tag bad">não</span>'}</td>
+      <td class="${r.disp != null && r.disp < 90 ? 'warn' : ''}">${r.disp == null ? '—' : r.disp + '%'}</td><td>${r.rtt == null ? '—' : r.rtt + ' ms'}</td>
+      <td>${r.pares ?? '—'}</td><td class="${r.quar ? 'warn' : ''}">${r.quar ?? '—'}</td><td>${r.regs ?? '—'}</td><td>${esc(r.apps ?? '—')}</td><td>${esc(r.leit ?? '—')}</td><td>${dur(r.up)}</td>
+      <td>${esc(r.ver)}${r.old ? ' <span class="tag warn">sem net.status</span>' : ''}</td><td>${r.viz}</td><td>${r.con}</td><td>${r.stat ? ago(r.stat, S.now) : '—'}</td><td class="mono">${esc(r.addr.slice(0, 16))}…</td></tr>`).join('') + '</table>';
+  el('ssub').textContent = `${S.nodes.filter((n) => n.status).length} de ${S.nodes.length} com status`;
+}
+function sortCol(k) { if (sortBy === k) sortDesc = !sortDesc; else { sortBy = k; sortDesc = false; } localStorage.setItem('obs.sort', sortBy); statusTable(); }
+
+// ---------------------------------------------------------------- consultas
+const hist = JSON.parse(localStorage.getItem('obs.hist') || '[]'); let hi = hist.length;
+const QUICK = ['ajuda', 'nos', 'nos onde vivo = nao', 'nos ordenar rtt desc limite 5', 'nos onde disponib < 90', 'arestas', 'status todos', 'explorar novos', 'esquecer mortos', 'caixa <raiz>', 'registro perfil <raiz>', 'responsaveis name:fulano#1234', 'sql SELECT name, alive, rtt FROM obs_nodes ORDER BY rtt DESC'];
+el('quick').innerHTML = QUICK.map((x) => `<button onclick="el('qin').value=this.textContent;el('qin').focus()">${esc(x)}</button>`).join('');
+function qkey(ev) {
+  if (ev.key === 'Enter') q(el('qin').value);
+  else if (ev.key === 'ArrowUp' && hi > 0) { el('qin').value = hist[--hi]; ev.preventDefault(); }
+  else if (ev.key === 'ArrowDown') { hi = Math.min(hist.length, hi + 1); el('qin').value = hist[hi] || ''; ev.preventDefault(); }
+}
+function renderResult(r) {
+  if (r.error) return `<pre class="bad">erro: ${esc(r.error)}</pre>`;
+  if (r.table) {
+    const { cols, rows } = r.table;
+    return `<div class="dim" style="margin-bottom:6px">${rows.length} linha(s)</div><div class="tablewrap"><table><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${rows.map((row) => `<tr>${row.map((v) => `<td class="${String(v).length > 30 ? 'mono' : ''}">${v == null ? '<span class="dim">—</span>' : esc(typeof v === 'object' ? JSON.stringify(v) : v)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  }
+  return `<pre>${esc(r.text ?? '')}</pre>`;
+}
+/** Roda uma consulta. `inGraph`: mostra o resultado no painel do grafo (botões do supernó). */
+async function q(line, inGraph) {
+  line = String(line || '').trim(); if (!line) return;
+  if (hist[hist.length - 1] !== line) { hist.push(line); if (hist.length > 100) hist.shift(); localStorage.setItem('obs.hist', JSON.stringify(hist)); }
+  hi = hist.length;
+  const target = inGraph || curTab === 'grafo' ? 'grafo' : curTab === 'status' ? 'status' : 'consultas';
+  if (target === 'grafo') out('rodando: ' + line + '…'); else if (target === 'consultas') { el('qout').innerHTML = '<pre>rodando…</pre>'; el('qtime').textContent = ''; } else el('ssub').textContent = 'rodando: ' + line + '…';
+  const t0 = Date.now();
+  let r; try { r = await api('/api/consulta', { q: line }); } catch (e) { r = { error: String(e) }; }
+  if (target === 'grafo') {
+    if (r.table) { out(r.table.cols.join(' | ') + '\n' + r.table.rows.map((x) => x.map((v) => v ?? '—').join(' | ')).join('\n')); }
+    else out(r.error ? 'erro: ' + r.error : r.text);
+  } else if (target === 'consultas') { el('qout').innerHTML = renderResult(r); el('qtime').textContent = `— ${Date.now() - t0} ms`; }
+  refresh();
 }
 async function step() { out('dando um passo…'); const r = await api('/api/passo', {}); out(r.text || r.error); refresh(); }
-async function check(key, name) { out(`testando ${name}…`); const r = await api('/api/check', { key }); out(r.error ? 'erro: ' + r.error : `${name}: ${r.ok ? 'VIVO (respondeu no endereço, com a chave certa)' : 'NÃO respondeu'}`); refresh(); }
-async function prop(key, name) {
-  out(`perguntando a até 8 supernós se conhecem ${name}…`);
-  const r = await api('/api/divulgacao', { key });
-  if (r.error) return out('erro: ' + r.error);
-  out(`${name}: ${r.know.length} de ${r.asked.length} o conhecem\n\nconhecem:      ${r.know.join(', ') || '—'}\nnão conhecem:  ${r.dontKnow.join(', ') || '—'}\nsem resposta:  ${r.failed.join(', ') || '—'}`);
-}
-async function author() { const a = el('author').value.trim(); if (!a) return; out('lendo pela rede…'); const r = await api('/api/autor', { author: a }); out(r.text); }
+
+tab(curTab);
 refresh();
-setInterval(refresh, 3000);
+setInterval(refresh, 4000);
 </script>
 </body>
 </html>

@@ -4,12 +4,13 @@ import { after, test } from 'node:test';
 
 import { Backups } from '../src/backup/backup.ts';
 import { Mailbox } from '../src/mailbox/mailbox.ts';
-import { Network, type NetTiming } from '../src/net/network.ts';
+import { countBand, Network, type NetTiming } from '../src/net/network.ts';
 import { signNodeRecord } from '../src/net/nodeRecord.ts';
 import { recHash, signRec } from '../src/net/records.ts';
 import { RecordStore } from '../src/net/store.ts';
 import { makeTransport } from '../src/net/transport.ts';
 import { Observer } from '../src/observer/observer.ts';
+import { matches, parseNos, runQuery, tokenize } from '../src/observer/query.ts';
 import { encodeCard, issueCard } from '../src/protocol/card.ts';
 import { b64, publicKey, randomBytes } from '../src/protocol/crypto.ts';
 import { Cards } from '../src/cards.ts';
@@ -86,7 +87,8 @@ test('observador: vê a rede por amostragem, estima o tamanho, mede divulgação
 
   const transport = makeTransport({ mode: 'direct', timeoutMs: 3000 });
   stops.push(() => transport.close());
-  const obs = new Observer({ db: new DatabaseSync(':memory:'), transport, seeds: [nodes[4].net.self.addr], allowDirect: true });
+  const odb = new DatabaseSync(':memory:');
+  const obs = new Observer({ db: odb, transport, seeds: [nodes[4].net.self.addr], allowDirect: true });
 
   for (let i = 0; i < 25; i++) await obs.step();
   const st = obs.state();
@@ -100,6 +102,32 @@ test('observador: vê a rede por amostragem, estima o tamanho, mede divulgação
   const p = await obs.propagation(sn7);
   assert.equal(p.know.length, p.asked.length);
 
+  // Explorar: pede os vizinhos (net.seeds) e grava as arestas dele.
+  const ex = await obs.explore(sn7);
+  assert.equal(ex.neighbors.length, 9);
+  assert.equal(obs.edgeList().filter((e) => e.a === sn7).length, 9);
+  assert.ok(obs.nodes().find((n) => n.key === sn7)!.exploredAt);
+
+  // net.status: só agregados.
+  const st1 = (await obs.fetchStatus(nodes[0].net.self.key)) as any;
+  assert.equal(st1.joined, true);
+  assert.equal(st1.peers.active, 9);
+  assert.equal(st1.reads10m, '<5');
+  assert.equal(obs.nodes().find((n) => n.key === nodes[0].net.self.key)!.status!.name, 'sn1');
+
+  // Consultas.
+  const q = (line: string) => runQuery(line, { obs, sql: (x) => odb.prepare(x).all() as Record<string, unknown>[] });
+  const vivos = await q('nos onde vivo = sim ordenar nome');
+  assert.ok(vivos.table!.rows.length >= 9);
+  assert.equal((await q('nos onde nome = sn7')).table!.rows.length, 1);
+  assert.match((await q('vizinhos sn7')).text!, /conhece \(9\)/);
+  const box = await q(`caixa ${b64(randomBytes(32))}`);
+  assert.equal(box.table!.rows.length, 3);
+  assert.equal((await q('sql SELECT COUNT(*) AS n FROM obs_nodes')).table!.rows[0][0], 10);
+  await assert.rejects(q('sql DELETE FROM obs_nodes'), /só SELECT/);
+  await assert.rejects(q('nos onde inventado = 1'), /campo inválido/);
+  assert.match((await q('ajuda')).text!, /explorar/);
+
   // Saúde de um autor, como o "ler" do admin.
   const seed = randomBytes(32);
   const e1 = signRec(seed, 'entry', Date.now(), { seq: 1, prev: '', kind: 'post', text: 'oi' });
@@ -112,4 +140,27 @@ test('observador: vê a rede por amostragem, estima o tamanho, mede divulgação
   nodes[8].stop();
   assert.equal(await obs.checkAlive(nodes[8].net.self.key), false);
   assert.equal(obs.state().dead, 1);
+});
+
+test('observador: faixas de contagem e sintaxe das consultas', () => {
+  assert.equal(countBand(0), '<5');
+  assert.equal(countBand(4), '<5');
+  assert.equal(countBand(5), '5–19');
+  assert.equal(countBand(250), '100–499');
+  assert.equal(countBand(9999), '500+');
+
+  assert.deepEqual(tokenize('nos onde nome = "sn 1" e rtt>20'), ['nos', 'onde', 'nome', '=', 'sn 1', 'e', 'rtt>20']);
+  const p = parseNos(['onde', 'rtt>2000', 'e', 'vivo', '=', 'sim', 'ordenar', 'rtt', 'desc', 'limite', '3']);
+  assert.deepEqual(p.where, [
+    { f: 'rtt', op: '>', v: '2000' },
+    { f: 'vivo', op: '=', v: 'sim' },
+  ]);
+  assert.deepEqual(p.order, { f: 'rtt', desc: true });
+  assert.equal(p.limit, 3);
+
+  assert.equal(matches(2500, '>', '2000'), true);
+  assert.equal(matches(null, '>', '2000'), false);
+  assert.equal(matches('Pi-Casa', '~', 'casa'), true);
+  assert.equal(matches('sim', '=', 'SIM'), true);
+  assert.equal(matches(null, '=', '-'), true);
 });

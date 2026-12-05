@@ -11,7 +11,7 @@ import { encodeCard, issueCard, type IdentityCard } from './protocol/card.ts';
 import { Backups } from './backup/backup.ts';
 import { Cards } from './cards.ts';
 import { Mailbox } from './mailbox/mailbox.ts';
-import { Network, NET_PROFILES } from './net/network.ts';
+import { countBand, Network, NET_PROFILES } from './net/network.ts';
 import { signNodeRecord } from './net/nodeRecord.ts';
 import { RecordStore } from './net/store.ts';
 import { makeTransport } from './net/transport.ts';
@@ -103,6 +103,12 @@ network = new Network({
   timing: profile.timing,
   limits,
   allowDirect: direct,
+  // Público (net.status, observador): pessoas só em faixa (<5, 5–19, …), nunca quem nem quantas exatamente.
+  status: () => ({
+    version: VERSION,
+    uptimeS: Math.round((Date.now() - startedAt) / 1000),
+    apps: countBand(new Set(stats.apps.values()).size),
+  }),
 });
 const admin = await startAdmin({
   dataDir: config.dataDir,

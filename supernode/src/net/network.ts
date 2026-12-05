@@ -103,7 +103,14 @@ export type NetOpts = {
   alpha?: number;
   bucketSize?: number;
   now?: () => number;
+  /** Extras públicos para net.status (versão, tempo no ar, faixa de apps conectados). Nada que identifique alguém. */
+  status?: () => Record<string, unknown>;
 };
+
+/** Contagem de pessoas em faixa, nunca exata: abaixo de 5 não dá para saber se alguém específico está online. */
+export function countBand(n: number): string {
+  return n < 5 ? '<5' : n < 20 ? '5–19' : n < 100 ? '20–99' : n < 500 ? '100–499' : '500+';
+}
 
 const MAX_SYNC_ITEMS = 300;
 const MAX_PUSH_CHARS = 400 * 1024;
@@ -199,6 +206,8 @@ export class Network {
         if (!isHex32(args.target)) throw new NetError('alvo inválido');
         return { nodes: this.closest(Buffer.from(args.target, 'hex'), this.bucketSize, true) };
       }
+      case 'net.status':
+        return this.publicStatus();
       case 'net.seeds': {
         const n = Math.min(Math.max(1, Number(args.n) || 8), 32);
         const act = this.activePeers().map((p) => p.rec);
@@ -264,6 +273,32 @@ export class Network {
       return { stored: false, reason: 'prova da tag não confere' };
     }
     return this.o.store.put(info, this.now());
+  }
+
+  private statusCache: { at: number; v: Record<string, unknown> } | null = null;
+
+  /**
+   * net.status (observador): resumo público e barato do supernó — guardado por 60 s, então pedir de novo não custa.
+   * Só agregados: supernós vizinhos, registros guardados, leituras recentes (faixa) e o que `opts.status` acrescentar.
+   */
+  publicStatus(): Record<string, unknown> {
+    const now = this.now();
+    if (this.statusCache && now - this.statusCache.at < 60_000) return this.statusCache.v;
+    const peers = [...this.peers.values()];
+    const t = this.o.store.totals();
+    while (this.reads.length && now - this.reads[0] > 10 * 60e3) this.reads.shift();
+    const v = {
+      name: this.self.name,
+      ver: this.self.ver,
+      joined: this.joinedAt != null,
+      peers: { active: peers.filter((p) => p.state === 'active').length, probation: peers.filter((p) => p.state === 'probation').length },
+      records: { n: t.n, bytes: t.bytes },
+      reads10m: countBand(this.reads.length),
+      ...(this.o.status?.() ?? {}),
+      at: now,
+    };
+    this.statusCache = { at: now, v };
+    return v;
   }
 
   private countRead() {

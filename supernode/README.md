@@ -52,8 +52,19 @@ funcionam com o supernó parado.
 npm run observador               # sementes do app.json, pelo Tor → http://localhost:7100
 npm run observador -- --cluster  # aponta para o cluster local
 ```
-Não é supernó: explora devagar (1 busca por intervalo), guarda o que viu em cache (`observer/`) e mostra o
-tamanho estimado da rede, os supernós vistos e vivos, as versões, a divulgação de um supernó e a saúde de um autor.
+Não é supernó: explora devagar (1 busca + 2 testes de vida + 1 status por intervalo) e guarda o que viu em cache
+(`observer/`). Abrir o painel só lê o cache. Abas:
+- **Grafo:** quem conhece quem, como o observador viu. Clique num supernó → **Explorar vizinhos** (pede a lista
+  dele, `net.seeds`, e põe no grafo), Status, Testar, Divulgação, Histórico. Arraste para mover.
+- **Status:** tabela ordenável: vivo, disponibilidade em 24 h, tempo de resposta, pares, registros, **apps
+  conectados (só em faixa: `<5`, `5–19`, `20–99`…)**, leituras recentes, tempo no ar, versão.
+- **Consultas:** uma linguagem pequena, só leitura (`ajuda` lista tudo). Exemplos:
+  `nos onde vivo = sim ordenar rtt desc`, `arestas de pi`, `explorar novos`, `status todos`,
+  `caixa <raiz>` (em quais supernós fica a mailbox), `registro perfil <raiz>`, `sql SELECT … FROM obs_nodes`.
+
+O status vem do RPC público `net.status` (supernó guarda a resposta por 60 s). Ele só tem agregados: nenhum
+identificador de pessoa, e a contagem de apps é uma faixa que começa em `<5`, para não revelar se alguém específico
+está online. Supernó antigo, sem `net.status`, aparece como "sem net.status".
 
 ## Dados (`./data`, fora do git)
 - `identity.json` — **chaves do supernó. Faça backup.** Perder = o supernó vira outro (outro ID e `.onion`).
