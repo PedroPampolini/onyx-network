@@ -6,84 +6,550 @@
 <title>Observador da rede</title>
 <style>
   :root {
-    --bg: #0d0f12; --panel: #15181d; --panel2: #1b1f26; --line: #2a2f38; --text: #e6e8eb; --dim: #8b93a1;
-    --accent: #8ab4ff; --ok: #5cc98b; --warn: #e5b45a; --bad: #ef6b6b; --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    --bg: #0d0f12; --panel: #15181d; --panel2: #1b1f26; --line: #2a2f38; --text: #e6e8eb; --dim: #8b93a1; --grid: #20252d;
+    --accent: #338ced; --surface: #0a0c0f;
+    /* status (fixo, sempre com ícone + texto) */
+    --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+    /* versões: 3 primeiras cores categóricas (validadas todas-contra-todas no fundo escuro); o resto vira "outras" */
+    --v1: #338ced; --v2: #e76624; --v3: #00a888; --vother: #6b7280;
+    --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, 'Segoe UI', sans-serif; }
   header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
   header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
   .dim { color: var(--dim); font-size: 12px; }
-  main { padding: 16px; max-width: 1200px; margin: 0 auto; }
-  .cards { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 150px; }
+  main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+  .cards { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 130px; }
   .card .v { font-size: 22px; font-weight: 600; } .card .k { color: var(--dim); font-size: 12px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 14px; min-width: 0; }
   .box h3 { margin: 0 0 8px; font-size: 13px; color: var(--dim); font-weight: 600; }
-  button, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
-  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  .box h4 { margin: 12px 0 4px; font-size: 12px; color: var(--dim); font-weight: 600; }
+  button, input, select { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); } button:disabled { opacity: .5; cursor: default; }
+  a.btn { color: var(--text); text-decoration: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; } a.btn:hover { border-color: var(--accent); }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--dim); font-weight: 500; } td.mono { font-family: var(--mono); font-size: 12px; }
-  .tag { padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
-  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
-  pre { margin: 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; background: #0a0c0f; border-radius: 6px; padding: 8px; min-height: 60px; max-height: 50vh; overflow: auto; }
-  .row { display: flex; gap: 6px; flex-wrap: wrap; } .row input { flex: 1; min-width: 200px; font-family: var(--mono); }
+  th { color: var(--dim); font-weight: 500; } th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--text); }
+  td.mono, .mono { font-family: var(--mono); font-size: 12px; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel2); }
+  .tag { padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+  .st-good { color: var(--good); } .st-warning { color: var(--warning); } .st-critical { color: var(--critical); }
+  pre { margin: 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; background: var(--surface); border-radius: 6px; padding: 8px; min-height: 40px; max-height: 60vh; overflow: auto; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .row input { flex: 1; min-width: 200px; font-family: var(--mono); }
   .tablewrap { overflow-x: auto; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; color: var(--dim); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+  .graphgrid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; }
+  @media (max-width: 1000px) { .graphgrid { grid-template-columns: 1fr; } }
+  svg#g { width: 100%; height: 560px; background: var(--surface); border-radius: 6px; display: block; touch-action: none; cursor: grab; user-select: none; }
+  svg#g g[data-key] { cursor: pointer; }
+  .gtools { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .gtools button { width: 30px; height: 30px; padding: 0; font-size: 16px; line-height: 1; opacity: .85; }
+  svg text { fill: var(--text); font: 13px system-ui; pointer-events: none; }
+  svg .ax { fill: var(--dim); font: 11px system-ui; }
+  .legend { color: var(--dim); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+  .legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+  .legend b { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: middle; margin-right: 5px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0 0 10px; font-size: 13px; }
+  dt { color: var(--dim); } dd { margin: 0; word-break: break-all; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .quick button { font-size: 12px; padding: 3px 8px; font-family: var(--mono); }
+  .alerts { display: flex; flex-direction: column; gap: 4px; }
+  .alert { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+  .alert .lv { font-weight: 600; min-width: 74px; }
+  .chart { position: relative; } .chart svg { display: block; width: 100%; }
+  .tip { position: fixed; pointer-events: none; background: #0b0d10; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; z-index: 10; display: none; white-space: nowrap; box-shadow: 0 4px 14px #0008; }
+  .syntax { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-top: 6px; min-height: 18px; }
+  .guide h2 { font-size: 15px; margin: 18px 0 6px; } .guide h2:first-child { margin-top: 0; }
+  .guide p { margin: 4px 0 8px; max-width: 900px; color: #c9ced6; }
+  .guide code { font-family: var(--mono); font-size: 12px; background: var(--surface); padding: 1px 5px; border-radius: 4px; }
+  .guide .cmd { border-top: 1px solid var(--line); padding: 10px 0; }
+  .guide .cmd .syn { font-family: var(--mono); font-size: 13px; }
+  .guide .ex { font-family: var(--mono); font-size: 12px; cursor: pointer; color: var(--accent); margin-right: 12px; display: inline-block; }
+  .guide .ex:hover { text-decoration: underline; }
+  .badge { font-size: 11px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); color: var(--dim); margin-left: 6px; }
 </style>
 </head>
 <body>
 <header>
   <h1>Observador da rede</h1>
   <span class="dim" id="sub">carregando…</span>
-  <span style="margin-left:auto" class="dim">só leitura · abrir esta página não consulta a rede (lê o cache)</span>
+  <span style="margin-left:auto" class="row"><a class="btn" href="/api/export" title="baixa tudo que o observador sabe (JSON), para comparar depois">Exportar retrato</a></span>
 </header>
 <main>
   <div class="cards" id="cards"></div>
-  <div class="box"><h3>Versões</h3><div id="vers" class="row"></div></div>
-  <div class="box"><h3>Saúde de um autor (cabeça nos 3 responsáveis → corrente)</h3>
-    <div class="row"><input id="author" placeholder="chave completa do autor (43 caracteres)" onkeydown="if(event.key==='Enter')author()"><button onclick="author()">Ler</button></div>
+  <div class="box" id="alertbox" hidden><h3>Alertas</h3><div class="alerts" id="alerts"></div></div>
+  <div class="tabs">
+    <button data-tab="grafo" onclick="tab('grafo')">Grafo</button>
+    <button data-tab="status" onclick="tab('status')">Status</button>
+    <button data-tab="consultas" onclick="tab('consultas')">Consultas</button>
+    <button data-tab="guia" onclick="tab('guia')">Guia</button>
   </div>
-  <div class="box"><h3>Resultado</h3><pre id="out">As ações abaixo fazem consultas pequenas e limitadas à rede (não um broadcast).</pre></div>
-  <div class="box"><h3>Supernós vistos <span class="dim" id="hint"></span></h3><div class="tablewrap" id="nodes"></div></div>
+
+  <section id="t-grafo">
+    <div class="graphgrid">
+      <div class="box">
+        <h3>Quem conhece quem <span class="dim" id="gsub"></span>
+          <span style="float:right" class="dim">cor por <select id="cmode" onchange="localStorage.setItem('obs.cmode', this.value); draw()"><option value="state">estado</option><option value="version">versão</option></select></span></h3>
+        <div style="position:relative"><svg id="g"></svg>
+          <div class="gtools"><button title="aproximar" onclick="zoomBy(1.3)">+</button><button title="afastar" onclick="zoomBy(1 / 1.3)">−</button><button title="centralizar nos supernós (ou duplo clique no fundo)" onclick="fitView()">⌖</button></div></div>
+        <div class="legend" id="glegend"></div>
+      </div>
+      <div>
+        <div class="box" id="sel"><h3>Supernó</h3><p class="dim">Clique num supernó do grafo.</p></div>
+        <div class="box"><h3>Cobertura da caixa</h3>
+          <div class="dim" style="margin-bottom:6px">Em quais supernós fica a mailbox de uma raiz (os 3 de <code>mbox:&lt;raiz&gt;</code>). Não lê nada da caixa.</div>
+          <div class="row"><input id="mroot" placeholder="raiz (43 caracteres)" onkeydown="if(event.key==='Enter')mailbox()"><button onclick="mailbox()">Ver</button></div>
+          <div id="mout" style="margin-top:8px"></div>
+        </div>
+        <div class="box"><h3>Rede</h3>
+          <div class="row"><button onclick="q('explore new', 'grafo')">Explorar não explorados (até 8)</button><button onclick="q('step', 'grafo')">Dar um passo</button><button onclick="relayout()">Reorganizar</button></div>
+        </div>
+        <div class="box"><h3>Resultado</h3><pre id="out">As ações fazem consultas pequenas e limitadas à rede (nunca um broadcast).</pre></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="t-status" hidden>
+    <div class="box">
+      <h3>Supernós conhecidos <span class="dim">— status vem de net.status (1 supernó por passo, ou pelo botão); "apps" é uma faixa, nunca quem nem quantos exatamente</span></h3>
+      <div class="row" style="margin-bottom:8px"><button onclick="q('status all', 'status')">Atualizar status de todos (até 16)</button><span class="dim" id="ssub"></span></div>
+      <div class="tablewrap" id="stable"></div>
+    </div>
+    <div class="box"><h3>Carga: registros guardados por supernó <span class="dim">— do último status; a linha tracejada é a mediana</span></h3><div class="chart" id="loadchart"></div></div>
+    <div class="box"><h3>Versões</h3><div id="vers" class="row"></div></div>
+  </section>
+
+  <section id="t-consultas" hidden>
+    <div class="box">
+      <h3>Consulta (ONQ) <span class="dim">— Enter roda · ↑/↓ histórico · Tab completa o comando · a aba Guia explica tudo</span></h3>
+      <div class="row"><input id="qin" placeholder="nodes where alive = yes order by rtt desc" onkeydown="qkey(event)" oninput="hint()" autocomplete="off" spellcheck="false"><button onclick="q(el('qin').value)">Rodar</button></div>
+      <div class="syntax" id="qhint"></div>
+      <div class="quick" id="quick"></div>
+    </div>
+    <div class="box"><h3>Resultado <span class="dim" id="qtime"></span></h3><div id="qout"><pre>Digite "help", ou veja a aba Guia.</pre></div></div>
+  </section>
+
+  <section id="t-guia" hidden>
+    <div class="box guide" id="guide">carregando…</div>
+  </section>
 </main>
+<div class="tip" id="tip"></div>
 <script>
 const el = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ago = (t, now) => { if (!t) return '—'; const s = Math.round((now - t) / 1000); return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d'; };
+const dur = (s) => s == null ? '—' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d';
 async function api(path, body) { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return r.json(); }
 const out = (t) => (el('out').textContent = t);
+// Status: sempre ícone + texto, nunca só a cor.
+const ST = { good: ['●', 'ok'], warning: ['▲', 'atenção'], critical: ['✖', 'crítico'], info: ['ℹ', 'info'] };
+const stTag = (lv, text) => `<span class="tag st-${lv === 'info' ? '' : lv}">${ST[lv][0]} ${esc(text ?? ST[lv][1])}</span>`;
+const aliveTag = (a) => a === null ? '<span class="tag">? sem teste</span>' : a ? stTag('good', 'vivo') : stTag('critical', 'fora do ar');
+
+let S = null, G = null; // estado, guia
+let selKey = null, boxKeys = new Set();
+const TABS = ['grafo', 'status', 'consultas', 'guia'];
+const [hTab, hSel] = location.hash.slice(1).split(':');
+let curTab = TABS.includes(hTab) ? hTab : localStorage.getItem('obs.tab') || 'grafo';
+let selPrefix = hSel || null; // #grafo:<começo da chave> abre já com o supernó selecionado
+el('cmode').value = localStorage.getItem('obs.cmode') || 'state';
+el('mroot').value = localStorage.getItem('obs.mroot') || '';
+
+function tab(t) {
+  curTab = t; localStorage.setItem('obs.tab', t); history.replaceState(null, '', '#' + t);
+  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === t);
+  for (const s of ['grafo', 'status', 'consultas', 'guia']) el('t-' + s).hidden = s !== t;
+  if (t === 'consultas') el('qin').focus();
+  render();
+}
+
+// ---------------------------------------------------------------- tooltip
+const tip = el('tip');
+function showTip(ev, html) { tip.innerHTML = html; tip.style.display = 'block'; const x = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8); tip.style.left = x + 'px'; tip.style.top = (ev.clientY + 14) + 'px'; }
+function hideTip() { tip.style.display = 'none'; }
+
+// ---------------------------------------------------------------- dados derivados
+function derive(s) {
+  const mutual = new Set(), out = {}, inn = {};
+  const set = new Set(s.edges.map((e) => e.a + '|' + e.b));
+  for (const e of s.edges) {
+    out[e.a] = (out[e.a] || 0) + 1; inn[e.b] = (inn[e.b] || 0) + 1;
+    if (set.has(e.b + '|' + e.a)) mutual.add([e.a, e.b].sort().join('|'));
+  }
+  const parent = {}; const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+  for (const n of s.nodes) parent[n.key] = n.key;
+  for (const e of s.edges) if (parent[e.a] && parent[e.b]) parent[find(e.a)] = find(e.b);
+  const comps = new Set(s.nodes.map((n) => find(n.key))).size;
+  // Versões em ordem de quantidade: as 3 primeiras ganham cor, o resto é "outras".
+  const vc = {}; for (const n of s.nodes) { const v = nver(n); vc[v] = (vc[v] || 0) + 1; }
+  const vorder = Object.keys(vc).sort((a, b) => vc[b] - vc[a] || a.localeCompare(b));
+  // Em quarentena em algum supernó (net.pending), com o menor tempo restante.
+  const pend = {};
+  for (const p of s.pending || []) if (!pend[p.b] || p.until < pend[p.b].until) pend[p.b] = p;
+  return { mutual, out, inn, comps, vc, vorder, pend };
+}
+const nver = (n) => String(n.status?.version ?? n.ver);
+const vcolor = (v) => { const i = S.d.vorder.indexOf(v); return i >= 0 && i < 3 ? `var(--v${i + 1})` : 'var(--vother)'; };
 
 async function refresh() {
   let s; try { s = await api('/api/state'); } catch { el('sub').textContent = 'observador fora do ar'; return; }
-  el('sub').textContent = `${s.direct ? 'cluster local (sem Tor)' : 'pelo Tor'} · ${s.seeds} semente(s) · um passo a cada ${s.every / 1000} s${s.lastStep ? ` · último passo há ${ago(s.lastStep.at, s.now)}: ${s.lastStep.text}` : ''}`;
+  S = s; S.d = derive(s);
+  if (selPrefix) { const n = s.nodes.find((x) => x.key.startsWith(selPrefix)); if (n) selKey = n.key; selPrefix = null; }
+  el('sub').textContent = `${s.direct ? 'cluster local (sem Tor)' : 'pelo Tor'} · ${s.seeds} semente(s) · um passo a cada ${s.every / 1000} s${s.busy ? ' · trabalhando…' : ''}${s.lastStep ? ` · último passo há ${ago(s.lastStep.at, s.now)}: ${s.lastStep.text}` : ''}`;
   const card = (k, v, extra = '') => `<div class="card"><div class="v">${v}</div><div class="k">${k}${extra}</div></div>`;
+  const withStatus = s.nodes.filter((n) => n.status);
+  const recs = withStatus.reduce((a, n) => a + (n.status.records?.n || 0), 0);
   el('cards').innerHTML =
-    card('tamanho estimado da rede', s.estimate === null ? '—' : '≈ ' + s.estimate, ` <span title="distância até os mais próximos de IDs aleatórios">(${s.samples} amostras)</span>`) +
-    card('supernós já vistos', s.seen) +
-    card('vivos (último teste)', `<span class="ok">${s.alive}</span>`) +
-    card('fora do ar (último teste)', `<span class="${s.dead ? 'bad' : ''}">${s.dead}</span>`) +
-    card('ainda sem teste', s.unchecked) +
-    `<div class="card"><button onclick="step()">Dar um passo agora</button><div class="k" style="margin-top:6px">1 busca + 2 testes de vida</div></div>`;
-  el('vers').innerHTML = Object.entries(s.versions).map(([v, n]) => `<span class="tag">${esc(v)}: ${n}</span>`).join(' ') || '<span class="dim">—</span>';
-  el('hint').textContent = '— "vivo" vem do último teste de vida; "divulgação" pergunta a até 8 supernós se o conhecem';
-  el('nodes').innerHTML = s.nodes.length ? `<table><tr><th>nome</th><th>vivo</th><th>visto pela 1ª vez</th><th>último visto</th><th>último teste</th><th>versão</th><th>endereço</th><th></th></tr>` +
-    s.nodes.map((n) => `<tr><td><b>${esc(n.name)}</b></td><td>${n.alive === null ? '<span class="tag">?</span>' : n.alive ? '<span class="tag ok">sim</span>' : '<span class="tag bad">não</span>'}</td>
-      <td>há ${ago(n.firstSeen, s.now)}</td><td>há ${ago(n.lastSeen, s.now)}</td><td>${n.lastCheck ? 'há ' + ago(n.lastCheck, s.now) : '—'}</td><td>${esc(n.ver)}</td>
-      <td class="mono">${esc(n.addr)}</td><td><button onclick="check('${n.key}','${esc(n.name)}')">testar</button> <button onclick="prop('${n.key}','${esc(n.name)}')">divulgação</button></td></tr>`).join('') + '</table>'
-    : '<p class="dim">Nenhum supernó visto ainda. O primeiro passo pede a lista às sementes.</p>';
+    // Todos os vivos explorados (listas completas): a contagem é exata e vale mais que a estimativa estatística.
+    (s.nodes.length && s.nodes.every((n) => n.exploredAt || n.alive === false)
+      ? card('tamanho da rede', s.alive, ' (contado: todos explorados)')
+      : card('tamanho estimado', s.estimate === null ? '—' : '≈ ' + s.estimate, ` <span title="distância até os mais próximos de IDs aleatórios, últimas 6 h; com poucos supernós é imprecisa">(${s.samples} amostras)</span>`)) +
+    card('supernós vistos', s.seen) +
+    card('vivos', `<span class="st-good">${s.alive}</span>`) +
+    card('fora do ar', `<span class="${s.dead ? 'st-critical' : ''}">${s.dead}</span>`) +
+    card('sem teste', s.unchecked) +
+    card('pedaços da rede', `<span class="${S.d.comps > 1 ? 'st-warning' : ''}">${S.d.comps}</span>`, ' (1 = conectada)') +
+    card('registros guardados', withStatus.length ? recs : '—', ` (${withStatus.length} com status; há cópias)`);
+  el('alertbox').hidden = !s.alerts.length;
+  el('alerts').innerHTML = s.alerts.map((a) => `<div class="alert"><span class="lv st-${a.level === 'info' ? '' : a.level}">${ST[a.level][0]} ${ST[a.level][1]}</span><span>${a.node ? `<b>${esc(a.node)}</b>: ` : ''}${esc(a.text)}</span></div>`).join('');
+  el('vers').innerHTML = S.d.vorder.map((v) => `<span class="tag"><b style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${vcolor(v)};margin-right:5px"></b>${esc(v)}: ${S.d.vc[v]}</span>`).join(' ') || '<span class="dim">—</span>';
+  render();
 }
-async function step() { out('dando um passo…'); const r = await api('/api/passo', {}); out(r.text || r.error); refresh(); }
-async function check(key, name) { out(`testando ${name}…`); const r = await api('/api/check', { key }); out(r.error ? 'erro: ' + r.error : `${name}: ${r.ok ? 'VIVO (respondeu no endereço, com a chave certa)' : 'NÃO respondeu'}`); refresh(); }
-async function prop(key, name) {
-  out(`perguntando a até 8 supernós se conhecem ${name}…`);
-  const r = await api('/api/divulgacao', { key });
-  if (r.error) return out('erro: ' + r.error);
-  out(`${name}: ${r.know.length} de ${r.asked.length} o conhecem\n\nconhecem:      ${r.know.join(', ') || '—'}\nnão conhecem:  ${r.dontKnow.join(', ') || '—'}\nsem resposta:  ${r.failed.join(', ') || '—'}`);
+function render() {
+  if (!S) return;
+  if (curTab === 'grafo') { graph(); selPanel(); }
+  if (curTab === 'status') { statusTable(); loadChart(); }
+  if (curTab === 'guia') guide();
 }
-async function author() { const a = el('author').value.trim(); if (!a) return; out('lendo pela rede…'); const r = await api('/api/autor', { author: a }); out(r.text); }
+
+// ---------------------------------------------------------------- grafo (força simples, posições guardadas)
+const pos = JSON.parse(localStorage.getItem('obs.pos') || '{}');
+let sig = '';
+const W = 1000, H = 640;
+function layout(iter) {
+  const ns = S.nodes, es = [...S.edges, ...(S.pending || [])].filter((e) => pos[e.a] && pos[e.b]);
+  for (let it = 0; it < iter; it++) {
+    const t = 1 - it / iter;
+    for (const a of ns) { const p = pos[a.key]; p.fx = 0; p.fy = 0; }
+    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
+      const p = pos[ns[i].key], q2 = pos[ns[j].key]; let dx = p.x - q2.x, dy = p.y - q2.y; const d2 = dx * dx + dy * dy || 0.01;
+      const f = 20000 / d2; const d = Math.sqrt(d2); dx /= d; dy /= d;
+      if (!p.pin) { p.fx += dx * f; p.fy += dy * f; } if (!q2.pin) { q2.fx -= dx * f; q2.fy -= dy * f; }
+    }
+    for (const e of es) {
+      const p = pos[e.a], q2 = pos[e.b]; const dx = q2.x - p.x, dy = q2.y - p.y; const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const f = (d - 200) * 0.05;
+      if (!p.pin) { p.fx += dx / d * f; p.fy += dy / d * f; } if (!q2.pin) { q2.fx -= dx / d * f; q2.fy -= dy / d * f; }
+    }
+    for (const a of ns) {
+      const p = pos[a.key]; if (p.pin) continue;
+      p.fx += (W / 2 - p.x) * 0.01; p.fy += (H / 2 - p.y) * 0.01;
+      const m = Math.min(1, 20 * t / (Math.hypot(p.fx, p.fy) || 1));
+      p.x += p.fx * m; p.y += p.fy * m;
+      p.x = Math.max(40, Math.min(W - 40, p.x)); p.y = Math.max(30, Math.min(H - 40, p.y));
+    }
+  }
+  savePos();
+}
+function savePos() { const o = {}; for (const [k, p] of Object.entries(pos)) o[k] = { x: Math.round(p.x), y: Math.round(p.y), pin: p.pin }; localStorage.setItem('obs.pos', JSON.stringify(o)); }
+function relayout() { for (const k of Object.keys(pos)) delete pos[k]; sig = ''; graph(); fitView(); }
+function graph() {
+  for (const n of S.nodes) if (!pos[n.key]) {
+    const from = [...S.edges, ...(S.pending || [])].find((e) => e.b === n.key && pos[e.a]);
+    const b = from ? pos[from.a] : { x: W / 2, y: H / 2 };
+    pos[n.key] = { x: b.x + (Math.random() - .5) * 80, y: b.y + (Math.random() - .5) * 80 };
+  }
+  const s2 = S.nodes.map((n) => n.key).join(',') + '#' + S.edges.length + '#' + (S.pending || []).length;
+  if (s2 !== sig) { sig = s2; layout(220); }
+  draw();
+}
+function draw() {
+  if (!S) return;
+  const ns = S.nodes, mode = el('cmode').value;
+  const done = new Set(); let lines = '';
+  for (const e of S.edges) {
+    const k = [e.a, e.b].sort().join('|'); if (done.has(k) || !pos[e.a] || !pos[e.b]) continue; done.add(k);
+    const mutual = S.d.mutual.has(k); const old = S.now - e.seen > 86400e3;
+    const hl = selKey && (e.a === selKey || e.b === selKey);
+    const [p, q2] = [pos[e.a], pos[e.b]];
+    lines += `<line x1="${p.x}" y1="${p.y}" x2="${q2.x}" y2="${q2.y}" stroke="${mutual ? '#7d8796' : '#4a515c'}" stroke-width="${hl ? 2.6 : 1.6}" stroke-dasharray="${mutual ? '' : '2 4'}" opacity="${old ? .35 : hl ? 1 : .8}"/>`;
+  }
+  // "Pediu entrada": b está em quarentena em a. Laranja tracejado, por cima das ligações normais.
+  for (const p of S.pending || []) {
+    if (!pos[p.a] || !pos[p.b]) continue;
+    const [a, b] = [pos[p.a], pos[p.b]];
+    lines += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="var(--warning)" stroke-width="${selKey && (p.a === selKey || p.b === selKey) ? 2.6 : 1.8}" stroke-dasharray="7 5" opacity=".9"/>`;
+  }
+  const dots = ns.map((n) => {
+    const p = pos[n.key];
+    const fill = mode === 'version' ? vcolor(nver(n)) : n.alive === true ? 'var(--accent)' : n.alive === false ? 'var(--critical)' : '#555';
+    const sel = n.key === selKey; const r = 13 + Math.min(10, (S.d.inn[n.key] || 0) * 1.2);
+    const box = boxKeys.has(n.key) ? `<circle cx="${p.x}" cy="${p.y}" r="${r + 7}" fill="none" stroke="var(--warning)" stroke-width="2"/>` : '';
+    const pq = S.d.pend[n.key];
+    const quar = pq ? `<circle cx="${p.x}" cy="${p.y}" r="${r + 5}" fill="none" stroke="var(--warning)" stroke-width="2" stroke-dasharray="4 3"/><text class="ax" x="${p.x}" y="${p.y - r - 9}" text-anchor="middle" style="fill:var(--warning)">▲ quarentena${pq.until > S.now ? ' · ~' + Math.max(1, Math.round((pq.until - S.now) / 60e3)) + ' min' : ''}</text>` : '';
+    // Fora do ar no modo versão: um X por cima, para o estado não sumir.
+    const dead = mode === 'version' && n.alive === false ? `<text x="${p.x}" y="${p.y + 5}" text-anchor="middle" style="font-weight:700;fill:#fff">✖</text>` : '';
+    return `<g data-key="${n.key}" style="cursor:pointer">${box}${quar}<circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${fill}" stroke="${sel ? '#fff' : n.exploredAt ? 'var(--surface)' : 'var(--dim)'}" stroke-width="${sel ? 3 : 2}" stroke-dasharray="${n.exploredAt || sel ? '' : '3 3'}"/>${dead}<text x="${p.x}" y="${p.y + r + 15}" text-anchor="middle">${esc(n.name)}</text></g>`;
+  }).join('');
+  applyView();
+  el('g').innerHTML = lines + dots;
+  el('gsub').textContent = `— ${ns.length} supernó(s), ${S.d.mutual.size} ligação(ões) mútua(s)`;
+  const common = `<span><b style="border:2px dashed var(--dim)"></b>nunca explorado</span><span><i style="border-color:#7d8796"></i>os dois se conhecem</span><span><i style="border-color:#4a515c;border-top-style:dotted"></i>só um lado (visto pelo observador)</span><span><i style="border-color:var(--warning);border-top-style:dashed"></i>▲ pediu entrada (em quarentena, ainda não aprovado)</span>${boxKeys.size ? '<span><b style="border:2px solid var(--warning)"></b>caixa consultada</span>' : ''}<span>tamanho = quantos o conhecem · clique num supernó para ver · arraste o supernó para movê-lo · arraste o fundo para mover a visão · roda do mouse = zoom · duplo clique no fundo centraliza</span>`;
+  el('glegend').innerHTML = (mode === 'version'
+    ? S.d.vorder.slice(0, 3).map((v) => `<span><b style="background:${vcolor(v)}"></b>${esc(v)}</span>`).join('') + (S.d.vorder.length > 3 ? '<span><b style="background:var(--vother)"></b>outras</span>' : '') + '<span>✖ fora do ar</span>'
+    : '<span><b style="background:var(--accent)"></b>vivo</span><span><b style="background:var(--critical)"></b>✖ fora do ar</span><span><b style="background:#555"></b>sem teste</span>') + common;
+}
+// Visão (pan/zoom): o viewBox mostra a janela {x, y, k} do mundo W×H. Guardada entre recargas.
+let view = JSON.parse(localStorage.getItem('obs.view') || 'null') || { x: 0, y: 0, k: 1 };
+const vb = () => ({ x: view.x, y: view.y, w: W / view.k, h: H / view.k });
+function applyView() { const v = vb(); el('g').setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); localStorage.setItem('obs.view', JSON.stringify(view)); }
+/** Tela → mundo, considerando o viewBox atual (preserveAspectRatio padrão: centralizado e inteiro na área). */
+const svgPt = (ev) => { const r = el('g').getBoundingClientRect(), v = vb(); const s = Math.max(v.w / r.width, v.h / r.height); return { x: v.x + v.w / 2 + (ev.clientX - r.left - r.width / 2) * s, y: v.y + v.h / 2 + (ev.clientY - r.top - r.height / 2) * s }; };
+/** Centraliza nos supernós (com margem), ou volta à visão inicial se não houver nenhum. */
+function fitView() {
+  const ps = S ? S.nodes.map((n) => pos[n.key]).filter(Boolean) : [];
+  if (!ps.length) { view = { x: 0, y: 0, k: 1 }; return applyView(); }
+  const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y), pad = 90;
+  const w = Math.max(...xs) - Math.min(...xs) + 2 * pad, h = Math.max(...ys) - Math.min(...ys) + 2 * pad;
+  const k = Math.min(3, Math.max(0.2, Math.min(W / w, H / h)));
+  const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+  view = { x: cx - W / k / 2, y: cy - H / k / 2, k }; applyView();
+}
+function zoomBy(f) {
+  const old = vb(), cx = old.x + old.w / 2, cy = old.y + old.h / 2;
+  view.k = Math.min(6, Math.max(0.15, view.k * f));
+  view.x = cx - W / view.k / 2; view.y = cy - H / view.k / 2; applyView();
+}
+let drag = null, pan = null;
+el('g').addEventListener('pointerdown', (ev) => {
+  const g = ev.target.closest('g[data-key]');
+  el('g').setPointerCapture(ev.pointerId);
+  if (g) { drag = { key: g.dataset.key, moved: false, x: ev.clientX, y: ev.clientY }; return; }
+  // Fundo: arrastar move a visão.
+  pan = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y }; el('g').style.cursor = 'grabbing'; hideTip();
+});
+el('g').addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  const p = svgPt(ev), old = vb();
+  view.k = Math.min(6, Math.max(0.15, view.k * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  const nw = W / view.k, nh = H / view.k;
+  // O ponto sob o cursor fica parado.
+  view.x = p.x - (p.x - old.x) * (nw / old.w); view.y = p.y - (p.y - old.y) * (nh / old.h);
+  applyView();
+}, { passive: false });
+el('g').addEventListener('dblclick', (ev) => { if (!ev.target.closest('g[data-key]')) fitView(); });
+el('g').addEventListener('pointermove', (ev) => {
+  if (pan) {
+    const r = el('g').getBoundingClientRect(), v = vb(), s = Math.max(v.w / r.width, v.h / r.height);
+    view.x = pan.vx - (ev.clientX - pan.x) * s; view.y = pan.vy - (ev.clientY - pan.y) * s; applyView(); return;
+  }
+  if (!drag) { const g = ev.target.closest && ev.target.closest('g[data-key]'); const n = g && nodeBy(g.dataset.key); if (n) showTip(ev, `<b>${esc(n.name)}</b><br>${n.alive === null ? '? sem teste' : n.alive ? '● vivo' : '✖ fora do ar'}${n.rtt != null ? ' · ' + n.rtt + ' ms' : ''}<br>versão ${esc(nver(n))}`); else hideTip(); return; }
+  if (!drag.moved && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 4) return;
+  hideTip(); const p = svgPt(ev); Object.assign(pos[drag.key], { x: p.x, y: p.y, pin: true }); drag.moved = true; draw();
+});
+el('g').addEventListener('pointerleave', hideTip);
+el('g').addEventListener('pointerup', () => { if (pan) { pan = null; el('g').style.cursor = ''; return; } if (!drag) return; if (!drag.moved) { selKey = drag.key; tl = null; selPanel(); draw(); } else savePos(); drag = null; });
+
+function nodeBy(key) { return S && S.nodes.find((n) => n.key === key); }
+let tl = null; // linha do tempo do selecionado { key, at, hours }
+function selPanel() {
+  const n = nodeBy(selKey); if (!n) return;
+  const s = n.status || {};
+  const disp = n.checks24h.n ? Math.round(100 * n.checks24h.ok / n.checks24h.n) + '% de ' + n.checks24h.n + ' testes' : '—';
+  el('sel').innerHTML = `<h3>${esc(n.name)}</h3><dl>
+    <dt>estado</dt><dd>${aliveTag(n.alive)} ${n.lastCheck ? '<span class="dim">(teste há ' + ago(n.lastCheck, S.now) + ')</span>' : ''}</dd>
+    <dt>resposta</dt><dd>${n.rtt != null ? n.rtt + ' ms' : '—'}</dd>
+    <dt>disponível 24 h</dt><dd>${disp}</dd>
+    ${S.d.pend[n.key] ? `<dt>entrada</dt><dd>${stTag('warning', 'em quarentena')} em ${esc(nodeBy(S.d.pend[n.key].a)?.name ?? '?')}, há ${ago(S.d.pend[n.key].since, S.now)}${S.d.pend[n.key].until > S.now ? '; sai em ~' + Math.max(1, Math.round((S.d.pend[n.key].until - S.now) / 60e3)) + ' min' : '; sai no próximo teste'}</dd>` : ''}
+    <dt>conhece / é conhecido</dt><dd>${S.d.out[n.key] || 0} / ${S.d.inn[n.key] || 0} ${n.exploredAt ? '<span class="dim">(explorado há ' + ago(n.exploredAt, S.now) + ')</span>' : stTag('warning', 'nunca explorado')}</dd>
+    ${n.status ? `<dt>pares</dt><dd>${s.peers?.active ?? '—'} ativos, ${s.peers?.probation ?? 0} em quarentena</dd>
+    <dt>registros</dt><dd>${s.records?.n ?? '—'} (${s.records ? Math.round(s.records.bytes / 1024) + ' KB' : ''})</dd>
+    <dt>apps conectados</dt><dd>${esc(s.apps ?? '—')} <span class="dim">(faixa)</span></dd><dt>leituras 10 min</dt><dd>${esc(s.reads10m ?? '—')}</dd>
+    <dt>no ar há</dt><dd>${dur(s.uptimeS)}</dd>` : `<dt>status</dt><dd class="dim">${n.statusAt ? 'supernó antigo (sem net.status)' : 'ainda não pedido'}</dd>`}
+    <dt>versão</dt><dd>${esc(nver(n))}</dd>
+    <dt>.onion</dt><dd class="mono">${esc(n.addr)}</dd><dt>chave</dt><dd class="mono">${esc(n.key)}</dd></dl>
+    <div class="row"><button onclick="act('explore')">Explorar vizinhos</button><button onclick="act('status')">Status</button><button onclick="act('check')">Testar</button><button onclick="act('reach')">Divulgação</button><button onclick="act('pending')">Fila de entrada</button></div>
+    <h4>Disponibilidade por hora (7 dias)</h4><div class="chart" id="c-avail"></div>
+    <h4>Tempo de resposta, mediana por hora (ms)</h4><div class="chart" id="c-rtt"></div>`;
+  timeline(n.key);
+}
+async function act(what) { const n = nodeBy(selKey); if (!n) return; await q(`${what} ${n.key}`, 'grafo'); tl = null; }
+
+// ---------------------------------------------------------------- gráficos (SVG à mão)
+async function timeline(key) {
+  if (!tl || tl.key !== key || Date.now() - tl.at > 60e3) {
+    const r = await api('/api/timeline?key=' + encodeURIComponent(key) + '&days=7');
+    tl = { key, at: Date.now(), hours: r.hours };
+  }
+  if (key !== selKey || !el('c-avail')) return;
+  const end = Math.floor(S.now / 3600e3) * 3600e3, start = end - 7 * 24 * 3600e3;
+  const hours = tl.hours.filter((h) => h.t >= start);
+  if (!hours.length) { el('c-avail').innerHTML = el('c-rtt').innerHTML = '<div class="dim">sem testes nos últimos 7 dias</div>'; return; }
+  const CW = 330, x = (t) => 28 + (t - start) / (end + 3600e3 - start) * (CW - 34), bw = Math.max(1, (CW - 34) / (7 * 24) - 1);
+  const dayTicks = [...Array(8)].map((_, i) => start + i * 86400e3);
+  const xAxis = (h) => dayTicks.map((t, i) => i % 2 ? '' : `<text class="ax" x="${x(t)}" y="${h}" text-anchor="middle">${new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</text>`).join('');
+  // Disponibilidade: coluna por hora; cor = status (com legenda), altura = %.
+  const AH = 70, ay = (p) => 6 + (1 - p / 100) * (AH - 6);
+  const lv = (p) => p >= 100 ? 'good' : p >= 90 ? 'warning' : 'critical';
+  const bars = hours.map((h, i) => { const p = Math.round(100 * h.ok / h.n); return `<rect data-i="${i}" x="${x(h.t)}" y="${ay(p)}" width="${bw}" height="${Math.max(2, AH - ay(p))}" rx="1" fill="var(--${lv(p)})"/>`; }).join('');
+  el('c-avail').innerHTML = `<svg viewBox="0 0 ${CW} ${AH + 18}"><line x1="28" x2="${CW - 4}" y1="${ay(100)}" y2="${ay(100)}" stroke="var(--grid)"/><line x1="28" x2="${CW - 4}" y1="${ay(50)}" y2="${ay(50)}" stroke="var(--grid)"/><line x1="28" x2="${CW - 4}" y1="${AH}" y2="${AH}" stroke="var(--line)"/><text class="ax" x="24" y="${ay(100) + 4}" text-anchor="end">100%</text><text class="ax" x="24" y="${ay(50) + 4}" text-anchor="end">50%</text>${bars}${xAxis(AH + 14)}</svg>
+    <div class="legend" style="margin-top:2px"><span><b style="background:var(--good)"></b>● 100%</span><span><b style="background:var(--warning)"></b>▲ 90–99%</span><span><b style="background:var(--critical)"></b>✖ abaixo de 90%</span><span>hora sem teste = vazio</span></div>`;
+  el('c-avail').querySelector('svg').onmousemove = (ev) => { const i = ev.target.dataset?.i; if (i == null) return hideTip(); const h = hours[i]; showTip(ev, `${new Date(h.t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit' })}h<br>${h.ok} de ${h.n} testes ok (${Math.round(100 * h.ok / h.n)}%)`); };
+  el('c-avail').querySelector('svg').onmouseleave = hideTip;
+  // Tempo de resposta: linha 2px, quebra onde não há medida; crosshair + tooltip.
+  const pts = hours.filter((h) => h.rtt != null);
+  if (!pts.length) { el('c-rtt').innerHTML = '<div class="dim">sem respostas medidas</div>'; return; }
+  const RH = 70, max = Math.max(1000, ...pts.map((h) => h.rtt)), top = Math.ceil(max / 1000) * 1000, ry = (v) => 6 + (1 - v / top) * (RH - 6);
+  let d = '', prev = null;
+  for (const h of pts) { d += `${prev != null && h.t - prev <= 3600e3 ? 'L' : 'M'}${x(h.t) + bw / 2},${ry(h.rtt)} `; prev = h.t; }
+  el('c-rtt').innerHTML = `<svg viewBox="0 0 ${CW} ${RH + 18}"><line x1="28" x2="${CW - 4}" y1="${ry(top)}" y2="${ry(top)}" stroke="var(--grid)"/><line x1="28" x2="${CW - 4}" y1="${RH}" y2="${RH}" stroke="var(--line)"/><text class="ax" x="24" y="${ry(top) + 4}" text-anchor="end">${top / 1000}s</text><text class="ax" x="24" y="${RH}" text-anchor="end">0</text>
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>${pts.length < 40 ? pts.map((h) => `<circle cx="${x(h.t) + bw / 2}" cy="${ry(h.rtt)}" r="2.5" fill="var(--accent)"/>`).join('') : ''}
+    <line id="xh" y1="6" y2="${RH}" stroke="var(--dim)" stroke-dasharray="2 3" visibility="hidden"/>${xAxis(RH + 14)}</svg>`;
+  const svg = el('c-rtt').querySelector('svg');
+  svg.onmousemove = (ev) => {
+    const r = svg.getBoundingClientRect(); const mx = (ev.clientX - r.left) / r.width * CW;
+    let best = null; for (const h of pts) if (!best || Math.abs(x(h.t) - mx) < Math.abs(x(best.t) - mx)) best = h;
+    const xh = svg.querySelector('#xh'); xh.setAttribute('x1', x(best.t) + bw / 2); xh.setAttribute('x2', x(best.t) + bw / 2); xh.setAttribute('visibility', 'visible');
+    showTip(ev, `${new Date(best.t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit' })}h<br>mediana ${best.rtt} ms`);
+  };
+  svg.onmouseleave = () => { hideTip(); svg.querySelector('#xh').setAttribute('visibility', 'hidden'); };
+}
+
+function loadChart() {
+  const rows = S.nodes.filter((n) => n.status?.records).map((n) => ({ name: n.name, v: n.status.records.n, kb: Math.round(n.status.records.bytes / 1024) })).sort((a, b) => b.v - a.v);
+  if (!rows.length) { el('loadchart').innerHTML = '<div class="dim">Nenhum supernó com status ainda (supernós antigos não têm net.status).</div>'; return; }
+  const sorted = rows.map((r) => r.v).sort((a, b) => a - b); const m = sorted.length >> 1; const med = sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
+  const CW = 900, L = 170, BH = 18, GAP = 8, max = Math.max(...rows.map((r) => r.v), 1), xs = (v) => L + v / max * (CW - L - 90);
+  const h = rows.length * (BH + GAP) + 24;
+  const bars = rows.map((r, i) => { const y = 4 + i * (BH + GAP); return `<text x="${L - 8}" y="${y + 13}" text-anchor="end">${esc(r.name)}</text><rect data-i="${i}" x="${L}" y="${y}" width="${Math.max(3, xs(r.v) - L)}" height="${BH}" rx="4" fill="var(--accent)"/><text class="ax" x="${xs(r.v) + 6}" y="${y + 13}">${r.v}${med ? ` · ${(r.v / med).toFixed(1)}×` : ''}</text>`; }).join('');
+  el('loadchart').innerHTML = `<svg viewBox="0 0 ${CW} ${h}">${bars}<line x1="${xs(med)}" x2="${xs(med)}" y1="0" y2="${h - 18}" stroke="var(--dim)" stroke-dasharray="4 3"/><text class="ax" x="${xs(med)}" y="${h - 4}" text-anchor="middle">mediana ${med}</text></svg>`;
+  const svg = el('loadchart').querySelector('svg');
+  svg.onmousemove = (ev) => { const i = ev.target.dataset?.i; if (i == null) return hideTip(); const r = rows[i]; showTip(ev, `<b>${esc(r.name)}</b><br>${r.v} registros · ${r.kb} KB<br>${med ? (r.v / med).toFixed(2) + '× a mediana' : ''}`); };
+  svg.onmouseleave = hideTip;
+}
+
+// ---------------------------------------------------------------- caixa
+async function mailbox() {
+  const root = el('mroot').value.trim(); localStorage.setItem('obs.mroot', root);
+  if (!root) return;
+  el('mout').innerHTML = '<span class="dim">buscando os responsáveis…</span>';
+  const r = await api('/api/consulta', { q: 'mailbox ' + root });
+  if (r.error) { el('mout').innerHTML = `<span class="st-critical">✖ ${esc(r.error)}</span>`; return; }
+  const rows = r.table.rows;
+  boxKeys = new Set(rows.map((x) => S.nodes.find((n) => n.addr === x[3])?.key).filter(Boolean));
+  const alive = rows.filter((x) => x[2] === 'yes').length;
+  const lv = alive === rows.length ? 'good' : alive ? 'warning' : 'critical';
+  el('mout').innerHTML = `<div style="margin-bottom:6px">${stTag(lv, `${alive} de ${rows.length} vivos`)}</div>` + rows.map((x) => `<div class="row" style="margin:2px 0"><span>${x[0]}.</span><b>${esc(x[1])}</b>${x[2] === 'yes' ? stTag('good', 'vivo') : x[2] === 'no' ? stTag('critical', 'fora do ar') : '<span class="tag">? sem teste</span>'}</div>`).join('') + '<div class="dim" style="margin-top:4px">contornados em amarelo no grafo</div>';
+  draw();
+}
+
+// ---------------------------------------------------------------- status
+let sortBy = localStorage.getItem('obs.sort') || 'nome', sortDesc = false;
+function statusTable() {
+  const rows = S.nodes.map((n) => { const s = n.status || {}; return {
+    key: n.key, nome: n.name, vivo: n.alive, disp: n.checks24h.n ? Math.round(100 * n.checks24h.ok / n.checks24h.n) : null, rtt: n.rtt,
+    pares: s.peers?.active ?? null, quar: s.peers?.probation ?? null, regs: s.records?.n ?? null, apps: s.apps ?? null, leit: s.reads10m ?? null,
+    up: s.uptimeS ?? null, ver: nver(n), stat: n.statusAt, viz: (S.d.out[n.key] || 0), con: (S.d.inn[n.key] || 0), addr: n.addr, old: !!n.statusAt && !n.status }; });
+  const band = (v) => v == null ? -1 : v === '<5' ? 0 : parseInt(v);
+  rows.sort((a, b) => { let x = a[sortBy], y = b[sortBy]; if (sortBy === 'apps' || sortBy === 'leit') { x = band(x); y = band(y); } if (x === y) return 0; if (x == null) return 1; if (y == null) return -1; const c = typeof x === 'number' || typeof x === 'boolean' ? (x > y ? 1 : -1) : String(x).localeCompare(String(y)); return sortDesc ? -c : c; });
+  const HD = [['nome', 'nome'], ['vivo', 'estado'], ['disp', 'disp. 24 h'], ['rtt', 'resposta'], ['pares', 'pares'], ['quar', 'quarentena'], ['regs', 'registros'], ['apps', 'apps'], ['leit', 'leituras 10 min'], ['up', 'no ar há'], ['ver', 'versão'], ['viz', 'conhece'], ['con', 'conhecido por'], ['stat', 'status há'], ['addr', 'endereço']];
+  el('stable').innerHTML = `<table><tr>${HD.map(([k, t]) => `<th class="sort" onclick="sortCol('${k}')">${t}${sortBy === k ? (sortDesc ? ' ▾' : ' ▴') : ''}</th>`).join('')}</tr>` +
+    rows.map((r) => `<tr class="click" onclick="selKey='${r.key}';tl=null;tab('grafo')"><td><b>${esc(r.nome)}</b>${S.d.pend[r.key] ? ' ' + stTag('warning', 'quarentena') : ''}</td><td>${aliveTag(r.vivo)}</td>
+      <td>${r.disp == null ? '—' : r.disp >= 100 ? stTag('good', '100%') : r.disp >= 90 ? stTag('warning', r.disp + '%') : stTag('critical', r.disp + '%')}</td><td>${r.rtt == null ? '—' : r.rtt + ' ms'}</td>
+      <td>${r.pares ?? '—'}</td><td>${r.quar ? stTag('warning', r.quar) : r.quar ?? '—'}</td><td>${r.regs ?? '—'}</td><td>${esc(r.apps ?? '—')}</td><td>${esc(r.leit ?? '—')}</td><td>${dur(r.up)}</td>
+      <td><b style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${vcolor(r.ver)};margin-right:5px"></b>${esc(r.ver)}${r.old ? ' ' + stTag('info', 'sem net.status') : ''}</td><td>${r.viz}</td><td>${r.con}</td><td>${r.stat ? ago(r.stat, S.now) : '—'}</td><td class="mono">${esc(r.addr.slice(0, 16))}…</td></tr>`).join('') + '</table>';
+  el('ssub').textContent = `${S.nodes.filter((n) => n.status).length} de ${S.nodes.length} com status`;
+}
+function sortCol(k) { if (sortBy === k) sortDesc = !sortDesc; else { sortBy = k; sortDesc = false; } localStorage.setItem('obs.sort', sortBy); statusTable(); }
+
+// ---------------------------------------------------------------- consultas
+const hist = JSON.parse(localStorage.getItem('obs.hist') || '[]'); let hi = hist.length;
+const QUICK = ['help', 'nodes', 'alerts', 'nodes where alive = no', 'nodes order by rtt desc limit 5', 'nodes where avail < 90', 'edges', 'load', 'versions', 'status all', 'explore new', 'add <onion>', 'forget dead', 'sql SELECT name, alive, rtt FROM obs_nodes ORDER BY rtt DESC'];
+el('quick').innerHTML = QUICK.map((x) => `<button onclick="el('qin').value=this.textContent;hint();el('qin').focus()">${esc(x)}</button>`).join('');
+function qkey(ev) {
+  if (ev.key === 'Enter') q(el('qin').value);
+  else if (ev.key === 'ArrowUp' && hi > 0) { el('qin').value = hist[--hi]; ev.preventDefault(); hint(); }
+  else if (ev.key === 'ArrowDown') { hi = Math.min(hist.length, hi + 1); el('qin').value = hist[hi] || ''; ev.preventDefault(); hint(); }
+  else if (ev.key === 'Tab' && G) {
+    const v = el('qin').value; if (v.includes(' ')) return;
+    const m = G.commands.filter((c) => c.name.startsWith(v.toLowerCase()));
+    if (m.length === 1) { el('qin').value = m[0].name + ' '; hint(); }
+    ev.preventDefault();
+  }
+}
+/** Mostra a sintaxe do comando que está sendo digitado. */
+function hint() {
+  if (!G) return;
+  const w = el('qin').value.trim().split(/\s+/)[0].toLowerCase();
+  if (!w) { el('qhint').textContent = ''; return; }
+  const exact = G.commands.find((c) => c.name === w || (c.aliases || []).includes(w));
+  const m = exact ? [exact] : G.commands.filter((c) => c.name.startsWith(w));
+  el('qhint').innerHTML = m.length ? m.slice(0, 4).map((c) => `${esc(c.syntax)}${c.network ? ' <span class="badge">rede</span>' : ''}`).join('<br>') + (exact ? `<div style="color:#c9ced6;font-family:system-ui;margin-top:2px">${esc(exact.desc)}</div>` : '') : '<span class="st-warning">▲ comando desconhecido — veja "help"</span>';
+}
+function renderResult(r) {
+  if (r.error) return `<pre class="st-critical">✖ erro: ${esc(r.error)}</pre>`;
+  if (r.table) {
+    const { cols, rows } = r.table;
+    return `<div class="dim" style="margin-bottom:6px">${rows.length} linha(s)</div><div class="tablewrap"><table><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${rows.map((row) => `<tr>${row.map((v) => `<td class="${String(v).length > 30 ? 'mono' : ''}">${v == null ? '<span class="dim">—</span>' : esc(typeof v === 'object' ? JSON.stringify(v) : v)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  }
+  return `<pre>${esc(r.text ?? '')}</pre>`;
+}
+/** Roda uma consulta; o resultado vai para a aba indicada (padrão: a atual). */
+async function q(line, where) {
+  line = String(line || '').trim(); if (!line) return;
+  if (hist[hist.length - 1] !== line) { hist.push(line); if (hist.length > 100) hist.shift(); localStorage.setItem('obs.hist', JSON.stringify(hist)); }
+  hi = hist.length;
+  const target = where || curTab;
+  if (target === 'grafo') out('rodando: ' + line + '…'); else if (target === 'status') el('ssub').textContent = 'rodando: ' + line + '…'; else { el('qout').innerHTML = '<pre>rodando…</pre>'; el('qtime').textContent = ''; }
+  const t0 = Date.now();
+  let r; try { r = await api('/api/consulta', { q: line }); } catch (e) { r = { error: String(e) }; }
+  if (target === 'grafo') {
+    if (r.table) out(r.table.cols.join(' | ') + '\n' + r.table.rows.map((x) => x.map((v) => v ?? '—').join(' | ')).join('\n'));
+    else out(r.error ? 'erro: ' + r.error : r.text);
+  } else if (target !== 'status') { if (curTab !== 'consultas') tab('consultas'); el('qin').value = line; el('qout').innerHTML = renderResult(r); el('qtime').textContent = `— ${Date.now() - t0} ms`; }
+  refresh();
+}
+
+// ---------------------------------------------------------------- guia
+function guide() {
+  if (!G) { el('guide').textContent = 'carregando…'; return; }
+  if (el('guide').dataset.done) return; el('guide').dataset.done = '1';
+  const cmd = (c) => `<div class="cmd"><div class="syn">${esc(c.syntax)}<span class="badge">${c.network ? 'consulta a rede' : 'só o cache'}</span></div><p>${esc(c.desc)}</p><div>${c.examples.map((e) => `<span class="ex" onclick="tryEx(this.textContent)">${esc(e)}</span>`).join('')}</div></div>`;
+  const grp = (g) => G.commands.filter((c) => c.group === g).map(cmd).join('');
+  el('guide').innerHTML = `
+    <h2>Como o observador funciona</h2>
+    <p>O observador <b>não é um supernó</b>: não entra na rede e não guarda dados de ninguém. Ele fala com os supernós como qualquer app fala, e guarda o que viu num <b>cache local</b> (<code>supernode/observer/observer.db</code>).</p>
+    <p>Sozinho, ele dá <b>um passo por minuto</b>: 1 busca por um ID aleatório (descobre supernós e mede o tamanho da rede), 2 testes de vida e 1 pedido de status. Abrir o painel <b>só lê o cache</b>. O resto acontece quando você pede.</p>
+    <p><b>Grafo:</b> cada lista de supernós que um supernó devolve vira arestas "ele conhece estes". O que você vê é o que o observador já perguntou; por isso existe <b>Explorar</b>, que pede a lista de vizinhos daquele supernó.</p>
+    <p><b>Status (net.status):</b> um resumo público que o supernó devolve e guarda por 60 s: pares, registros, leituras recentes e <b>apps conectados só em faixa</b> (<code>&lt;5</code>, <code>5–19</code>, <code>20–99</code>, <code>100–499</code>, <code>500+</code>). Nunca quem, nem o número exato.</p>
+
+    <h2>A linguagem (ONQ)</h2>
+    <p>Uma linha por comando, sempre <b>só leitura</b>. A primeira palavra é o comando; o resto são argumentos. Onde aparece <code>&lt;nó&gt;</code>, vale o nome, parte do nome, o começo da chave ou do <code>.onion</code>. Se for ambíguo, o erro lista as opções. Texto com espaço vai entre aspas: <code>nodes where name = "Onyx Supernó"</code>.</p>
+    <p><b>nodes</b> funciona como um SELECT simplificado, nesta ordem (todas as partes são opcionais):</p>
+    <pre>nodes  where &lt;campo&gt; &lt;op&gt; &lt;valor&gt;  [and &lt;campo&gt; &lt;op&gt; &lt;valor&gt; ...]
+       order by &lt;campo&gt; [asc|desc]
+       limit &lt;n&gt;
+       cols &lt;campo1,campo2,...&gt;</pre>
+    <p>Números comparam como números. Texto compara sem diferenciar maiúsculas. Faixas (<code>apps</code>, <code>reads</code>) comparam pelo começo: <code>apps &gt;= 20</code> pega <code>20–99</code> e acima. Vazio (sem status) só casa com <code>= null</code>. Pode colar: <code>rtt&gt;2000</code>.</p>
+    <h4>Campos</h4>
+    <table>${G.fields.map((f) => `<tr><td class="mono">${esc(f.name)}</td><td class="dim">${esc(f.type)}</td><td>${esc(f.desc)}</td></tr>`).join('')}</table>
+    <h4>Operadores</h4>
+    <table>${G.ops.map((o) => `<tr><td class="mono">${esc(o.op)}</td><td>${esc(o.desc)}</td></tr>`).join('')}</table>
+    <p style="margin-top:10px"><b>Atalhos na caixa de consulta:</b> Enter roda · ↑/↓ histórico · Tab completa o nome do comando · enquanto digita, a sintaxe aparece embaixo. Clique num exemplo abaixo para levá-lo à aba Consultas.</p>
+
+    <h2>Comandos que só leem o cache</h2>${grp('cache')}
+    <h2>Comandos que consultam a rede</h2><p class="dim">Pequenos e sob demanda: cada um fala com poucos supernós (no máximo 16), nunca com a rede toda.</p>${grp('rede')}
+    <h2>Cache local</h2>${grp('cache local')}`;
+}
+function tryEx(t) { tab('consultas'); el('qin').value = t.includes('<') ? t.replace(/<[^>]+>/g, '') : t; hint(); el('qin').focus(); if (!t.includes('<')) q(t); }
+
+api('/api/guide').then((g) => { G = g; hint(); if (curTab === 'guia') guide(); });
+tab(curTab);
 refresh();
-setInterval(refresh, 3000);
+setInterval(refresh, 4000);
 </script>
 </body>
 </html>

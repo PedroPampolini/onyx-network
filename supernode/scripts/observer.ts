@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { formatLogRead } from '../src/admin.ts';
 import { makeTransport } from '../src/net/transport.ts';
 import { Observer } from '../src/observer/observer.ts';
+import { COMMANDS, FIELDS, OPS, runQuery } from '../src/observer/query.ts';
 import { startTor, type TorHandle } from '../src/tor.ts';
 import * as C from './cluster-lib.ts';
 
@@ -76,6 +77,9 @@ const transport = makeTransport({ mode: direct ? 'direct' : 'tor', socksPort, ti
 const db = new DatabaseSync(join(dir, 'observer.db'));
 db.exec('PRAGMA journal_mode = WAL;');
 const obs = new Observer({ db, transport, seeds, allowDirect: direct, log });
+// Aba Consultas → "sql": conexão separada, só leitura (não dá para alterar o cache por ela).
+const ro = new DatabaseSync(join(dir, 'observer.db'), { readOnly: true });
+const sql = (q: string) => ro.prepare(q).all() as Record<string, unknown>[];
 
 console.log(`\nobservador: ${seeds.length} semente(s), ${direct ? 'sem Tor (cluster --direto)' : 'pelo Tor'}, um passo a cada ${every / 1000} s`);
 console.log(`cache em ${dir}`);
@@ -126,10 +130,21 @@ createServer(async (req, res) => {
     }
     // Só lê o cache: abrir o painel não consulta a rede.
     if (url.pathname === '/api/state') return json(res, 200, { ...obs.state(), every, direct, seeds: seeds.length, busy });
+    if (url.pathname === '/api/guide') return json(res, 200, { commands: COMMANDS, fields: FIELDS, ops: OPS });
+    if (url.pathname === '/api/timeline') return json(res, 200, { hours: obs.timeline(String(url.searchParams.get('key')), Number(url.searchParams.get('days')) || 7) });
+    if (url.pathname === '/api/export') {
+      const at = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="onyx-rede-${at}.json"` });
+      return res.end(JSON.stringify(obs.snapshot(), null, 2));
+    }
     if (req.method !== 'POST') return json(res, 404, { error: 'não encontrado' });
     // Ações sob demanda (consultas pequenas e limitadas):
     const b = await body(req);
     if (url.pathname === '/api/check') return json(res, 200, { ok: await obs.checkAlive(String(b.key)) });
+    if (url.pathname === '/api/explorar') return json(res, 200, await obs.explore(String(b.key)));
+    if (url.pathname === '/api/status') return json(res, 200, { status: await obs.fetchStatus(String(b.key)) });
+    if (url.pathname === '/api/historico') return json(res, 200, { checks: obs.checks(String(b.key)) });
+    if (url.pathname === '/api/consulta') return json(res, 200, await runQuery(String(b.q ?? ''), { obs, sql, formatLog: formatLogRead }));
     if (url.pathname === '/api/divulgacao') return json(res, 200, await obs.propagation(String(b.key)));
     if (url.pathname === '/api/passo') {
       await tick();
@@ -150,6 +165,7 @@ createServer(async (req, res) => {
 const stop = () => {
   tor?.stop();
   transport.close();
+  ro.close();
   db.close();
   process.exit(0);
 };

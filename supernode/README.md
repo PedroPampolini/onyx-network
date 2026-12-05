@@ -52,8 +52,26 @@ funcionam com o supernó parado.
 npm run observador               # sementes do app.json, pelo Tor → http://localhost:7100
 npm run observador -- --cluster  # aponta para o cluster local
 ```
-Não é supernó: explora devagar (1 busca por intervalo), guarda o que viu em cache (`observer/`) e mostra o
-tamanho estimado da rede, os supernós vistos e vivos, as versões, a divulgação de um supernó e a saúde de um autor.
+Não é supernó: explora devagar (1 busca + 2 testes de vida + 1 status por minuto) e guarda o que viu em cache
+(`observer/`). Abrir o painel só lê o cache.
+- **Alertas** no topo: fora do ar, disponibilidade < 90%, resposta lenta, quarentena, rede partida, versões
+  diferentes, carga torta. Tudo calculado do cache.
+- **Grafo:** quem conhece quem, colorido por estado ou por versão. Clique num supernó para ver os detalhes, os
+  gráficos de disponibilidade e tempo de resposta (7 dias) e os botões **Explorar vizinhos** (`net.seeds`), Status,
+  Testar, Divulgação e Fila de entrada. Quem pediu entrada e ainda está em quarentena aparece com contorno laranja e
+  ligação tracejada "pediu entrada" (RPC `net.pending`, só para observação: `net.seeds` continua passando adiante só
+  os ativos). **Cobertura da caixa:** com uma raiz, mostra os 3 supernós da mailbox e se estão vivos.
+- **Status:** tabela ordenável e gráfico de carga (registros por supernó contra a mediana).
+- **Consultas:** a linguagem ONQ (palavras em inglês, só leitura). Exemplos: `nodes where alive = yes order by rtt desc`,
+  `edges from pi`, `explore new`, `status all`, `alerts`, `timeline pi`, `mailbox <raiz>`, `record profile <raiz>`,
+  `sql SELECT … FROM obs_nodes`. `help` lista tudo, `help <comando>` explica um.
+- **Guia:** como o observador funciona e a referência completa da linguagem, com exemplos clicáveis.
+- **Exportar retrato:** baixa um JSON com tudo que o observador sabe, para comparar depois.
+- Link direto: `http://localhost:7100/#status`, ou `#grafo:<começo da chave>` para abrir com um supernó selecionado.
+
+O status vem do RPC público `net.status` (o supernó guarda a resposta por 60 s). Ele só tem agregados: nenhum
+identificador de pessoa, e a contagem de apps é uma faixa que começa em `<5`, para não revelar a quem olha de fora se
+alguém específico está online. Supernó antigo, sem `net.status`, aparece como "sem net.status".
 
 ## Dados (`./data`, fora do git)
 - `identity.json` — **chaves do supernó. Faça backup.** Perder = o supernó vira outro (outro ID e `.onion`).
@@ -70,7 +88,8 @@ O `.onion` e a chave saem na hora; não precisa abrir porta. Passo a passo (VPS 
 [`../docs/supernode-deploy.md`](../docs/supernode-deploy.md).
 
 - **Healthcheck:** `GET /health` (JSON: nome, versão, `.onion`, tempo no ar, Tor, supernós ativos; nada de usuários)
-  e `GET /` (página curta), na mesma porta do WebSocket, ou seja, em `http://<onion>.onion/health`.
+  e `GET /` (página do Onyx: logo animada, o que é e o link para baixar o app; sem JavaScript e sem nada externo,
+  ver `src/landing.ts`), na mesma porta do WebSocket, ou seja, em `http://<onion>.onion/`.
 - **Admin:** `npm run admin -- status|peers|ajuda` (no Docker: `docker compose exec supernode npm run admin -- …`).
 - Também dá para rodar o Tor em outro container: `TOR_MODE=external` + `PORT` fixa + `TOR_HOSTNAME_FILE`.
 
