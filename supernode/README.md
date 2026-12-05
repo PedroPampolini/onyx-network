@@ -58,7 +58,9 @@ Não é supernó: explora devagar (1 busca + 2 testes de vida + 1 status por min
   diferentes, carga torta. Tudo calculado do cache.
 - **Grafo:** quem conhece quem, colorido por estado ou por versão. Clique num supernó para ver os detalhes, os
   gráficos de disponibilidade e tempo de resposta (7 dias) e os botões **Explorar vizinhos** (`net.seeds`), Status,
-  Testar e Divulgação. **Cobertura da caixa:** com uma raiz, mostra os 3 supernós da mailbox e se estão vivos.
+  Testar, Divulgação e Fila de entrada. Quem pediu entrada e ainda está em quarentena aparece com contorno laranja e
+  ligação tracejada "pediu entrada" (RPC `net.pending`, só para observação: `net.seeds` continua passando adiante só
+  os ativos). **Cobertura da caixa:** com uma raiz, mostra os 3 supernós da mailbox e se estão vivos.
 - **Status:** tabela ordenável e gráfico de carga (registros por supernó contra a mediana).
 - **Consultas:** a linguagem ONQ (palavras em inglês, só leitura). Exemplos: `nodes where alive = yes order by rtt desc`,
   `edges from pi`, `explore new`, `status all`, `alerts`, `timeline pi`, `mailbox <raiz>`, `record profile <raiz>`,
@@ -86,7 +88,8 @@ O `.onion` e a chave saem na hora; não precisa abrir porta. Passo a passo (VPS 
 [`../docs/supernode-deploy.md`](../docs/supernode-deploy.md).
 
 - **Healthcheck:** `GET /health` (JSON: nome, versão, `.onion`, tempo no ar, Tor, supernós ativos; nada de usuários)
-  e `GET /` (página curta), na mesma porta do WebSocket, ou seja, em `http://<onion>.onion/health`.
+  e `GET /` (página do Onyx: logo animada, o que é e o link para baixar o app; sem JavaScript e sem nada externo,
+  ver `src/landing.ts`), na mesma porta do WebSocket, ou seja, em `http://<onion>.onion/`.
 - **Admin:** `npm run admin -- status|peers|ajuda` (no Docker: `docker compose exec supernode npm run admin -- …`).
 - Também dá para rodar o Tor em outro container: `TOR_MODE=external` + `PORT` fixa + `TOR_HOSTNAME_FILE`.
 

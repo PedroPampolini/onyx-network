@@ -165,11 +165,13 @@ test('GET /health responde JSON com o estado do supernó (sem dados de usuários
   assert.equal(j.version, '9.9.9');
 });
 
-test('GET / mostra uma página curta; outras rotas e métodos são recusados', async () => {
+test('GET / mostra a página do Onyx; outras rotas e métodos são recusados', async () => {
   const home = await fetch(`http://127.0.0.1:${port}/`);
   assert.equal(home.status, 200);
   const html = await home.text();
-  assert.match(html, /Onyx supernó: <b>ativo<\/b>/);
+  assert.match(html, /ONYX/);
+  assert.match(html, /Baixar o app/);
+  assert.match(html, /&lt;teste&gt;/, 'o nome aparece escapado');
   assert.ok(!html.includes('<teste>'), 'o nome é escapado');
   assert.equal((await fetch(`http://127.0.0.1:${port}/x`)).status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${port}/health`, { method: 'POST' })).status, 405);

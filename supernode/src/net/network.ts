@@ -208,6 +208,16 @@ export class Network {
       }
       case 'net.status':
         return this.publicStatus();
+      case 'net.pending': {
+        // SÓ PARA OBSERVAÇÃO: quem pediu entrada e está em quarentena aqui. Não use para entrar na rede nem para
+        // escolher vizinhos — supernó em quarentena ainda não foi aprovado (por isso não aparece em net.seeds).
+        const now = this.now();
+        const list = [...this.peers.values()]
+          .filter((p) => p.state === 'probation')
+          .sort((a, b) => a.since - b.since)
+          .slice(0, 32);
+        return { nodes: list.map((p) => ({ rec: p.rec, sinceS: Math.round((now - p.since) / 1000), leftS: Math.max(0, Math.round((p.since + this.o.timing.probationMs - now) / 1000)) })) };
+      }
       case 'net.seeds': {
         const n = Math.min(Math.max(1, Number(args.n) || 8), 32);
         const act = this.activePeers().map((p) => p.rec);

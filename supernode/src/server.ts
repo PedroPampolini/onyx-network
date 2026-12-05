@@ -1,3 +1,4 @@
+import { landingPage, LANDING_HEADERS } from './landing.ts';
 import { createServer } from 'node:http';
 
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -61,7 +62,7 @@ export type ServerDeps = {
 
 /**
  * HTTP simples na mesma porta do WebSocket (o .onion aponta para ela):
- *   GET /        página curta "Onyx supernó: ativo" (abrir no Tor Browser);
+ *   GET /        página do Onyx (logo, o que é, link para baixar o app) — ver landing.ts;
  *   GET /health  JSON para healthcheck (Docker, monitoramento). Só dados do próprio supernó, nunca de usuários.
  * Qualquer outra coisa: 404. O upgrade para WebSocket continua igual.
  */
@@ -79,9 +80,9 @@ export function startServer(deps: ServerDeps): Promise<WebSocketServer> {
       return;
     }
     if (path === '/') {
-      const name = String(deps.health?.().name ?? 'Onyx supernó').replace(/[<>&"]/g, '');
-      const body = `<!doctype html><meta charset="utf-8"><title>Onyx supernó</title><p>Onyx supernó: <b>ativo</b> (${name}).</p><p>Este endereço é um ponto da rede Onyx. Ele fala com o app, não com navegadores. Estado: <a href="/health">/health</a>.</p>`;
-      res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : body);
+      // Quem abre o .onion no navegador: o que é o Onyx e onde baixar o app (sem JS, sem nada externo).
+      const body = landingPage(String(deps.health?.().name ?? 'Onyx supernó'));
+      res.writeHead(200, { ...head, ...LANDING_HEADERS, 'content-type': 'text/html; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : body);
       return;
     }
     res.writeHead(404, { ...head, 'content-type': 'text/plain; charset=utf-8' }).end('não encontrado');

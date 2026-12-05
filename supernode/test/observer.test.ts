@@ -31,7 +31,7 @@ const TIMING: NetTiming = {
 const stops: (() => void)[] = [];
 after(() => stops.forEach((s) => s()));
 
-async function mkNode(name: string, seeds: string[]) {
+async function mkNode(name: string, seeds: string[], timing: NetTiming = TIMING) {
   const db = new DatabaseSync(':memory:');
   const seed = randomBytes(32);
   let net: Network | null = null;
@@ -55,7 +55,7 @@ async function mkNode(name: string, seeds: string[]) {
     store: new RecordStore(db),
     transport,
     seeds,
-    timing: TIMING,
+    timing,
     limits: { joinsPerWindow: 50, perAnnouncerPerWindow: 50, discoverPerWindow: 500 },
     allowDirect: true,
   });
@@ -195,4 +195,39 @@ test('observador: faixas de contagem e sintaxe das consultas', () => {
     assert.ok(helpText().includes(c.syntax), c.name);
   }
   assert.equal(matches(null, '=', '-'), true);
+});
+
+test('observador: fila de quarentena (net.pending) e página da raiz do .onion', async () => {
+  // Quarentena longa: o segundo supernó fica "pediu entrada" no primeiro.
+  const slow = { ...TIMING, probationMs: 60_000 };
+  const a = await mkNode('pa', [], slow);
+  const b = await mkNode('pb', [a.net.self.addr], slow);
+  await waitFor('pb pediu entrada', () => b.net.joinedAt !== null, 15_000);
+
+  const transport = makeTransport({ mode: 'direct', timeoutMs: 3000 });
+  stops.push(() => transport.close());
+  const obs = new Observer({ db: new DatabaseSync(':memory:'), transport, seeds: [a.net.self.addr], allowDirect: true });
+  await obs.step();
+  // net.seeds (o que o app e os supernós usam) não passa adiante quem está em quarentena…
+  const ex = await obs.explore(a.net.self.key);
+  assert.deepEqual(ex.neighbors, []);
+  // …mas a fila aparece para quem observa, com o tempo que falta.
+  assert.deepEqual(ex.pending, ['pb']);
+  const pend = obs.state().pending;
+  assert.equal(pend.length, 1);
+  assert.equal(pend[0].a, a.net.self.key);
+  assert.equal(pend[0].b, b.net.self.key);
+  assert.ok(pend[0].until > Date.now() + 30_000);
+  const q = (line: string) => runQuery(line, { obs });
+  assert.equal((await q('nodes where pending = yes')).table!.rows.length, 1);
+  assert.equal((await q('pending pa')).table!.rows[0][0], 'pb');
+
+  // GET / do .onion: página do Onyx, sem script, com o link para baixar o app.
+  const res = await fetch(`http://${a.net.self.addr}/`);
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(html, /ONYX/);
+  assert.match(html, /github\.com\/PedroPampolini\/onyx-network\/releases\/latest/);
+  assert.doesNotMatch(html, /<script/i);
+  assert.match(res.headers.get('content-security-policy') ?? '', /default-src 'none'/);
 });

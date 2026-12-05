@@ -40,6 +40,10 @@ export type ObsNode = {
 };
 
 export type ObsEdge = { a: string; b: string; seen: number };
+/** `b` pediu entrada em `a` e estava em quarentena lá (desde `since`, sai por volta de `until`). */
+export type ObsPending = { a: string; b: string; since: number; until: number; seen: number };
+/** Uma fila de quarentena vista há mais que isto não vale mais (o supernó já pode ter sido promovido ou removido). */
+const PENDING_FRESH_MS = 2 * 3600e3;
 
 export type ObserverOpts = {
   db: DatabaseSync;
@@ -110,6 +114,15 @@ export class Observer {
         rtt INTEGER
       );
       CREATE INDEX IF NOT EXISTS obs_checks_key ON obs_checks (key, at);
+      -- Fila de quarentena que cada supernó informou (net.pending): a pediu entrada, b está em quarentena em a.
+      CREATE TABLE IF NOT EXISTS obs_pending (
+        a TEXT NOT NULL,
+        b TEXT NOT NULL,
+        since INTEGER NOT NULL,
+        until INTEGER NOT NULL,
+        seen INTEGER NOT NULL,
+        PRIMARY KEY (a, b)
+      );
     `);
     // Cache de versões anteriores do observador: acrescenta as colunas novas.
     const cols = new Set((o.db.prepare('PRAGMA table_info(obs_nodes)').all() as { name: string }[]).map((c) => c.name));
@@ -210,6 +223,50 @@ export class Observer {
     return this.o.db.prepare('SELECT a, b, seen FROM obs_edges').all() as ObsEdge[];
   }
 
+  /** Filas de quarentena recentes; quem já virou vizinho ativo de `a` (aresta a→b mais nova) sai da fila. */
+  pendingList(): ObsPending[] {
+    const rows = this.o.db.prepare('SELECT a, b, since, until, seen FROM obs_pending WHERE seen >= ?').all(this.now() - PENDING_FRESH_MS) as ObsPending[];
+    const edges = new Map(this.edgeList().map((e) => [`${e.a}|${e.b}`, e.seen]));
+    return rows.filter((p) => !((edges.get(`${p.a}|${p.b}`) ?? 0) > p.seen));
+  }
+
+  /**
+   * Fila de quarentena de um supernó (net.pending). Os registros vêm assinados e são conferidos; quem está na fila
+   * entra no cache (é um supernó de verdade, só ainda não aprovado). Supernó antigo, sem net.pending: null.
+   */
+  async fetchPending(key: string): Promise<{ name: string; sinceS: number; leftS: number; key: string }[] | null> {
+    const rec = this.rec(key);
+    let res: any;
+    try {
+      res = await this.o.transport.call(rec.addr, 'net.pending', {});
+    } catch (e) {
+      if (/desconhecida/.test((e as Error).message)) return null;
+      throw e;
+    }
+    const now = this.now();
+    const out: { name: string; sinceS: number; leftS: number; key: string }[] = [];
+    for (const raw of Array.isArray(res?.nodes) ? res.nodes.slice(0, 32) : []) {
+      try {
+        const r = checkNodeRecord(raw?.rec, this.o.allowDirect);
+        const sinceS = Math.max(0, Number(raw.sinceS) || 0);
+        const leftS = Math.max(0, Number(raw.leftS) || 0);
+        out.push({ name: r.name, sinceS, leftS, key: r.key });
+        this.upsert(r);
+        this.o.db
+          .prepare('INSERT INTO obs_pending (a, b, since, until, seen) VALUES (?, ?, ?, ?, ?) ON CONFLICT(a, b) DO UPDATE SET since = excluded.since, until = excluded.until, seen = excluded.seen')
+          .run(key, r.key, now - sinceS * 1000, now + leftS * 1000, now);
+      } catch {
+        /* registro inválido: ignora */
+      }
+    }
+    // A lista é completa (até 32): quem saiu dela foi promovido ou removido.
+    const keep = new Set(out.map((x) => x.key));
+    for (const o of this.o.db.prepare('SELECT b FROM obs_pending WHERE a = ?').all(key) as { b: string }[]) {
+      if (!keep.has(o.b)) this.o.db.prepare('DELETE FROM obs_pending WHERE a = ? AND b = ?').run(key, o.b);
+    }
+    return out;
+  }
+
   /** Acha um supernó do cache por nome, começo da chave ou começo do .onion. */
   resolve(ref: string): ObsNode {
     const r = ref.trim().replace(/\.onion$/, '');
@@ -228,6 +285,7 @@ export class Observer {
   /** Tira do cache (só do observador; a rede não muda). */
   forget(keys: string[]) {
     for (const k of keys) {
+      this.o.db.prepare('DELETE FROM obs_pending WHERE a = ? OR b = ?').run(k, k);
       this.o.db.prepare('DELETE FROM obs_nodes WHERE key = ?').run(k);
       this.o.db.prepare('DELETE FROM obs_edges WHERE a = ? OR b = ?').run(k, k);
       this.o.db.prepare('DELETE FROM obs_checks WHERE key = ?').run(k);
@@ -350,7 +408,7 @@ export class Observer {
    * Explorar: pede ao supernó os vizinhos ativos dele (net.seeds, o mesmo que o app pede para entrar).
    * Até 31 vizinhos numa chamada; com mais que isso, completa com uma busca pelo próprio ID dele.
    */
-  async explore(key: string): Promise<{ name: string; neighbors: string[]; added: string[] }> {
+  async explore(key: string): Promise<{ name: string; neighbors: string[]; added: string[]; pending: string[] | null }> {
     const rec = this.rec(key);
     const before = new Set(this.records().map((r) => r.key));
     const list = this.parseList(await this.o.transport.call(rec.addr, 'net.seeds', { n: SEEDS_MAX })).filter((r) => r.key !== key);
@@ -363,7 +421,15 @@ export class Observer {
     all.forEach((r) => this.upsert(r));
     this.edges(key, all, list.length < SEEDS_MAX - 1);
     this.o.db.prepare('UPDATE obs_nodes SET explored_at = ? WHERE key = ?').run(this.now(), key);
-    return { name: rec.name, neighbors: all.map((r) => r.name).sort(), added: all.filter((r) => !before.has(r.key)).map((r) => r.name).sort() };
+    // Quem pediu entrada e está em quarentena nele (só observação; supernó antigo não tem net.pending).
+    const pend = await this.fetchPending(key).catch(() => null);
+    const after = new Set(this.records().map((r) => r.key));
+    return {
+      name: rec.name,
+      neighbors: all.map((r) => r.name).sort(),
+      added: [...after].filter((k) => !before.has(k)).map((k) => this.rec(k).name).sort(),
+      pending: pend ? pend.map((p) => p.name).sort() : null,
+    };
   }
 
   /** net.status: resumo público (vizinhos, registros, faixa de apps). Supernó antigo não tem: devolve null. */
@@ -545,7 +611,8 @@ export class Observer {
       }
       if (n.alive && n.rtt != null && n.rtt > 15_000) out.push({ level: 'warning', node: n.name, text: `resposta lenta (${Math.round(n.rtt / 1000)} s)` });
       const st = n.status as any;
-      if (st?.peers?.probation > 0) out.push({ level: 'info', node: n.name, text: `${st.peers.probation} supernó(s) em quarentena na tabela dele` });
+      if (st?.peers?.probation >= 8) out.push({ level: 'warning', node: n.name, text: `${st.peers.probation} supernós em quarentena na tabela dele (muitos pedidos de entrada)` });
+      else if (st?.peers?.probation > 0) out.push({ level: 'info', node: n.name, text: `${st.peers.probation} supernó(s) em quarentena na tabela dele` });
       if (st && st.joined === false) out.push({ level: 'warning', node: n.name, text: 'ainda não entrou na rede' });
       if (n.alive && n.statusAt && !n.status) out.push({ level: 'info', node: n.name, text: 'versão antiga (sem net.status)' });
     }
@@ -589,6 +656,7 @@ export class Observer {
       lastStep: this.lastStep,
       nodes,
       edges: this.edgeList(),
+      pending: this.pendingList(),
       alerts: this.alerts(),
     };
   }

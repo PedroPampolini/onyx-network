@@ -125,6 +125,14 @@ export const COMMANDS: CommandSpec[] = [
     examples: ['explore oracle', 'explore new'],
   },
   {
+    name: 'pending',
+    syntax: 'pending <nó>',
+    network: true,
+    group: 'rede',
+    desc: 'Quem pediu entrada nesse supernó e ainda está em quarentena (net.pending): há quanto tempo e quanto falta para sair. Só observação: em quarentena, ninguém passa o supernó adiante. "explore" já traz essa fila junto.',
+    examples: ['pending oracle'],
+  },
+  {
     name: 'add',
     syntax: 'add <endereço .onion>',
     network: true,
@@ -208,6 +216,7 @@ export const FIELDS: FieldSpec[] = [
   { name: 'knows', type: 'número', desc: 'quantos ele conhece (arestas que saem)' },
   { name: 'knownby', type: 'número', desc: 'quantos o conhecem (arestas que chegam)' },
   { name: 'explored', type: 'yes/no', desc: 'já foi explorado' },
+  { name: 'pending', type: 'yes/no', desc: 'em quarentena em algum supernó (pediu entrada e ainda não foi aprovado)' },
   { name: 'peers', type: 'número', desc: 'pares ativos (status)' },
   { name: 'probation', type: 'número', desc: 'pares em quarentena (status)' },
   { name: 'records', type: 'número', desc: 'registros guardados (status)' },
@@ -276,6 +285,7 @@ type Row = Record<string, string | number | null>;
 
 function nodeRows(obs: Observer, now: number): Row[] {
   const st = obs.state();
+  const pend = new Set(st.pending.map((p) => p.b));
   const out = new Map<string, number>();
   const inn = new Map<string, number>();
   for (const e of st.edges) {
@@ -293,6 +303,7 @@ function nodeRows(obs: Observer, now: number): Row[] {
       knows: out.get(n.key) ?? 0,
       knownby: inn.get(n.key) ?? 0,
       explored: n.exploredAt ? 'yes' : 'no',
+      pending: pend.has(n.key) ? 'yes' : 'no',
       peers: s.peers?.active ?? null,
       probation: s.peers?.probation ?? null,
       records: s.records?.n ?? null,
@@ -540,7 +551,7 @@ conhece (${knows.length}):         ${knows.sort().join(', ') || '—'}
         for (const n of todo) {
           try {
             const r = await obs.explore(n.key);
-            lines.push(`${r.name}: ${r.neighbors.length} vizinho(s)${r.added.length ? `, novos: ${r.added.join(', ')}` : ''}`);
+            lines.push(`${r.name}: ${r.neighbors.length} vizinho(s)${r.pending?.length ? `, ${r.pending.length} em quarentena` : ''}${r.added.length ? `, novos: ${r.added.join(', ')}` : ''}`);
           } catch (e) {
             lines.push(`${n.name}: sem resposta (${(e as Error).message})`);
           }
@@ -548,7 +559,20 @@ conhece (${knows.length}):         ${knows.sort().join(', ') || '—'}
         return { text: lines.join('\n') };
       }
       const r = await obs.explore(node().key);
-      return { text: `${r.name}: ${r.neighbors.length} vizinho(s): ${r.neighbors.join(', ') || '—'}\nnovos para o observador: ${r.added.join(', ') || 'nenhum'}` };
+      const pend = r.pending === null ? 'supernó antigo (sem net.pending)' : r.pending.join(', ') || 'ninguém';
+      return { text: `${r.name}: ${r.neighbors.length} vizinho(s) ativo(s): ${r.neighbors.join(', ') || '—'}\nem quarentena nele: ${pend}\nnovos para o observador: ${r.added.join(', ') || 'nenhum'}` };
+    }
+
+    case 'pending': {
+      const n = node();
+      const list = await obs.fetchPending(n.key);
+      if (list === null) return { text: `${n.name}: supernó antigo (sem net.pending)` };
+      return {
+        table: {
+          cols: ['node', 'in probation for', 'leaves in about', 'key'],
+          rows: list.map((x) => [x.name, fmtDur(x.sinceS), x.leftS ? fmtDur(x.leftS) : 'no próximo teste (≤ 5 min)', x.key]),
+        },
+      };
     }
 
     case 'add': {
