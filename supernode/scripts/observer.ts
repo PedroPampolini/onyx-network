@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { formatLogRead } from '../src/admin.ts';
 import { makeTransport } from '../src/net/transport.ts';
 import { Observer } from '../src/observer/observer.ts';
-import { runQuery } from '../src/observer/query.ts';
+import { COMMANDS, FIELDS, OPS, runQuery } from '../src/observer/query.ts';
 import { startTor, type TorHandle } from '../src/tor.ts';
 import * as C from './cluster-lib.ts';
 
@@ -130,6 +130,13 @@ createServer(async (req, res) => {
     }
     // Só lê o cache: abrir o painel não consulta a rede.
     if (url.pathname === '/api/state') return json(res, 200, { ...obs.state(), every, direct, seeds: seeds.length, busy });
+    if (url.pathname === '/api/guide') return json(res, 200, { commands: COMMANDS, fields: FIELDS, ops: OPS });
+    if (url.pathname === '/api/timeline') return json(res, 200, { hours: obs.timeline(String(url.searchParams.get('key')), Number(url.searchParams.get('days')) || 7) });
+    if (url.pathname === '/api/export') {
+      const at = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="onyx-rede-${at}.json"` });
+      return res.end(JSON.stringify(obs.snapshot(), null, 2));
+    }
     if (req.method !== 'POST') return json(res, 404, { error: 'não encontrado' });
     // Ações sob demanda (consultas pequenas e limitadas):
     const b = await body(req);

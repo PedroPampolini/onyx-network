@@ -52,19 +52,24 @@ funcionam com o supernó parado.
 npm run observador               # sementes do app.json, pelo Tor → http://localhost:7100
 npm run observador -- --cluster  # aponta para o cluster local
 ```
-Não é supernó: explora devagar (1 busca + 2 testes de vida + 1 status por intervalo) e guarda o que viu em cache
-(`observer/`). Abrir o painel só lê o cache. Abas:
-- **Grafo:** quem conhece quem, como o observador viu. Clique num supernó → **Explorar vizinhos** (pede a lista
-  dele, `net.seeds`, e põe no grafo), Status, Testar, Divulgação, Histórico. Arraste para mover.
-- **Status:** tabela ordenável: vivo, disponibilidade em 24 h, tempo de resposta, pares, registros, **apps
-  conectados (só em faixa: `<5`, `5–19`, `20–99`…)**, leituras recentes, tempo no ar, versão.
-- **Consultas:** uma linguagem pequena, só leitura (`ajuda` lista tudo). Exemplos:
-  `nos onde vivo = sim ordenar rtt desc`, `arestas de pi`, `explorar novos`, `status todos`,
-  `caixa <raiz>` (em quais supernós fica a mailbox), `registro perfil <raiz>`, `sql SELECT … FROM obs_nodes`.
+Não é supernó: explora devagar (1 busca + 2 testes de vida + 1 status por minuto) e guarda o que viu em cache
+(`observer/`). Abrir o painel só lê o cache.
+- **Alertas** no topo: fora do ar, disponibilidade < 90%, resposta lenta, quarentena, rede partida, versões
+  diferentes, carga torta. Tudo calculado do cache.
+- **Grafo:** quem conhece quem, colorido por estado ou por versão. Clique num supernó para ver os detalhes, os
+  gráficos de disponibilidade e tempo de resposta (7 dias) e os botões **Explorar vizinhos** (`net.seeds`), Status,
+  Testar e Divulgação. **Cobertura da caixa:** com uma raiz, mostra os 3 supernós da mailbox e se estão vivos.
+- **Status:** tabela ordenável e gráfico de carga (registros por supernó contra a mediana).
+- **Consultas:** a linguagem ONQ (palavras em inglês, só leitura). Exemplos: `nodes where alive = yes order by rtt desc`,
+  `edges from pi`, `explore new`, `status all`, `alerts`, `timeline pi`, `mailbox <raiz>`, `record profile <raiz>`,
+  `sql SELECT … FROM obs_nodes`. `help` lista tudo, `help <comando>` explica um.
+- **Guia:** como o observador funciona e a referência completa da linguagem, com exemplos clicáveis.
+- **Exportar retrato:** baixa um JSON com tudo que o observador sabe, para comparar depois.
+- Link direto: `http://localhost:7100/#status`, ou `#grafo:<começo da chave>` para abrir com um supernó selecionado.
 
-O status vem do RPC público `net.status` (supernó guarda a resposta por 60 s). Ele só tem agregados: nenhum
-identificador de pessoa, e a contagem de apps é uma faixa que começa em `<5`, para não revelar se alguém específico
-está online. Supernó antigo, sem `net.status`, aparece como "sem net.status".
+O status vem do RPC público `net.status` (o supernó guarda a resposta por 60 s). Ele só tem agregados: nenhum
+identificador de pessoa, e a contagem de apps é uma faixa que começa em `<5`, para não revelar a quem olha de fora se
+alguém específico está online. Supernó antigo, sem `net.status`, aparece como "sem net.status".
 
 ## Dados (`./data`, fora do git)
 - `identity.json` — **chaves do supernó. Faça backup.** Perder = o supernó vira outro (outro ID e `.onion`).

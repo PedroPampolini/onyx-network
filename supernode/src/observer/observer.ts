@@ -472,6 +472,86 @@ export class Observer {
     }[];
   }
 
+  /**
+   * Linha do tempo de um supernó (só do cache, obs_checks): por hora, quantos testes, quantos ok e a mediana do
+   * tempo de resposta. Horas sem teste ficam de fora (não é "fora do ar", é "não medido").
+   */
+  timeline(key: string, days = 7): { t: number; n: number; ok: number; rtt: number | null }[] {
+    const since = this.now() - days * 86400e3;
+    const rows = this.o.db.prepare('SELECT at, ok, rtt FROM obs_checks WHERE key = ? AND at >= ? ORDER BY at').all(key, since) as {
+      at: number;
+      ok: number;
+      rtt: number | null;
+    }[];
+    const hours = new Map<number, { n: number; ok: number; rtts: number[] }>();
+    for (const r of rows) {
+      const h = Math.floor(r.at / 3600e3) * 3600e3;
+      const b = hours.get(h) ?? { n: 0, ok: 0, rtts: [] };
+      b.n++;
+      b.ok += r.ok;
+      if (r.rtt != null) b.rtts.push(r.rtt);
+      hours.set(h, b);
+    }
+    return [...hours.entries()].map(([t, b]) => ({ t, n: b.n, ok: b.ok, rtt: median(b.rtts) }));
+  }
+
+  /** Registros guardados por supernó (do último net.status) e a mediana, para ver distribuição torta. */
+  load(): { median: number | null; nodes: { key: string; name: string; records: number; bytes: number; ratio: number | null }[] } {
+    const withSt = this.nodes().filter((n) => (n.status as any)?.records);
+    const med = median(withSt.map((n) => (n.status as any).records.n as number));
+    return {
+      median: med,
+      nodes: withSt
+        .map((n) => {
+          const r = (n.status as any).records;
+          return { key: n.key, name: n.name, records: r.n as number, bytes: r.bytes as number, ratio: med ? Math.round((100 * r.n) / med) / 100 : null };
+        })
+        .sort((a, b) => b.records - a.records),
+    };
+  }
+
+  /** Alertas calculados do cache (nada de rede). */
+  alerts(): { level: 'critical' | 'warning' | 'info'; node: string | null; text: string }[] {
+    const now = this.now();
+    const out: { level: 'critical' | 'warning' | 'info'; node: string | null; text: string }[] = [];
+    const nodes = this.nodes();
+    for (const n of nodes) {
+      if (n.alive === false) {
+        const lastOk = this.o.db.prepare('SELECT MAX(at) AS t FROM obs_checks WHERE key = ? AND ok = 1').get(n.key) as { t: number | null };
+        out.push({ level: 'critical', node: n.name, text: `fora do ar${lastOk.t ? ` (último ok há ${dur(now - lastOk.t)})` : ''}` });
+      } else if (n.checks24h.n >= 5 && n.checks24h.ok / n.checks24h.n < 0.9) {
+        out.push({ level: 'warning', node: n.name, text: `disponibilidade 24 h em ${Math.round((100 * n.checks24h.ok) / n.checks24h.n)}%` });
+      }
+      if (n.alive && n.rtt != null && n.rtt > 15_000) out.push({ level: 'warning', node: n.name, text: `resposta lenta (${Math.round(n.rtt / 1000)} s)` });
+      const st = n.status as any;
+      if (st?.peers?.probation > 0) out.push({ level: 'info', node: n.name, text: `${st.peers.probation} supernó(s) em quarentena na tabela dele` });
+      if (st && st.joined === false) out.push({ level: 'warning', node: n.name, text: 'ainda não entrou na rede' });
+      if (n.alive && n.statusAt && !n.status) out.push({ level: 'info', node: n.name, text: 'versão antiga (sem net.status)' });
+    }
+    // Rede partida: componentes do grafo visto (sem direção). Só vale com o grafo explorado.
+    const comps = components(
+      nodes.map((n) => n.key),
+      this.edgeList(),
+    );
+    if (comps > 1 && nodes.every((n) => n.exploredAt || n.alive === false)) {
+      out.push({ level: 'critical', node: null, text: `a rede vista está em ${comps} pedaços (supernós que não se alcançam)` });
+    } else if (comps > 1) {
+      out.push({ level: 'info', node: null, text: `o grafo visto tem ${comps} pedaços; explore os supernós para saber se é a rede ou falta de dados` });
+    }
+    const vers = new Set(nodes.map((n) => String((n.status as any)?.version ?? '')).filter(Boolean));
+    if (vers.size > 1) out.push({ level: 'info', node: null, text: `${vers.size} versões do supernó na rede: ${[...vers].sort().join(', ')}` });
+    const ld = this.load();
+    for (const x of ld.nodes) if (ld.nodes.length >= 3 && x.ratio != null && x.ratio >= 3) out.push({ level: 'info', node: x.name, text: `guarda ${x.ratio}× a mediana de registros` });
+    const rank = { critical: 0, warning: 1, info: 2 };
+    return out.sort((a, b) => rank[a.level] - rank[b.level]);
+  }
+
+  /** Retrato para exportar: tudo que o observador sabe, sem nada de usuários (não há). */
+  snapshot() {
+    const st = this.state();
+    return { kind: 'onyx-observer-snapshot', v: 1, at: this.now(), ...st, load: this.load() };
+  }
+
   state() {
     const nodes = this.nodes();
     const now = this.now();
@@ -488,8 +568,35 @@ export class Observer {
       lastStep: this.lastStep,
       nodes,
       edges: this.edgeList(),
+      alerts: this.alerts(),
     };
   }
+}
+
+function median(xs: number[]): number | null {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
+}
+
+const dur = (ms: number) => {
+  const s = Math.round(ms / 1000);
+  return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
+};
+
+/** Quantos pedaços (componentes, sem direção) o grafo tem. */
+export function components(keys: string[], edges: { a: string; b: string }[]): number {
+  const parent = new Map(keys.map((k) => [k, k]));
+  const find = (x: string): string => {
+    const p = parent.get(x)!;
+    if (p === x) return x;
+    const r = find(p);
+    parent.set(x, r);
+    return r;
+  };
+  for (const e of edges) if (parent.has(e.a) && parent.has(e.b)) parent.set(find(e.a), find(e.b));
+  return new Set(keys.map(find)).size;
 }
 
 /** Distância XOR como fração do espaço [0, 1) (48 bits de precisão bastam). */

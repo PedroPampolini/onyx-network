@@ -10,7 +10,7 @@ import { recHash, signRec } from '../src/net/records.ts';
 import { RecordStore } from '../src/net/store.ts';
 import { makeTransport } from '../src/net/transport.ts';
 import { Observer } from '../src/observer/observer.ts';
-import { matches, parseNos, runQuery, tokenize } from '../src/observer/query.ts';
+import { COMMANDS, helpText, matches, parseNodes, runQuery, tokenize } from '../src/observer/query.ts';
 import { encodeCard, issueCard } from '../src/protocol/card.ts';
 import { b64, publicKey, randomBytes } from '../src/protocol/crypto.ts';
 import { Cards } from '../src/cards.ts';
@@ -117,16 +117,23 @@ test('observador: vê a rede por amostragem, estima o tamanho, mede divulgação
 
   // Consultas.
   const q = (line: string) => runQuery(line, { obs, sql: (x) => odb.prepare(x).all() as Record<string, unknown>[] });
-  const vivos = await q('nos onde vivo = sim ordenar nome');
+  const vivos = await q('nodes where alive = yes order by name');
   assert.ok(vivos.table!.rows.length >= 9);
-  assert.equal((await q('nos onde nome = sn7')).table!.rows.length, 1);
-  assert.match((await q('vizinhos sn7')).text!, /conhece \(9\)/);
-  const box = await q(`caixa ${b64(randomBytes(32))}`);
+  assert.equal((await q('nodes where name = sn7')).table!.rows.length, 1);
+  assert.match((await q('neighbors sn7')).text!, /conhece \(9\)/);
+  const box = await q(`mailbox ${b64(randomBytes(32))}`);
   assert.equal(box.table!.rows.length, 3);
   assert.equal((await q('sql SELECT COUNT(*) AS n FROM obs_nodes')).table!.rows[0][0], 10);
   await assert.rejects(q('sql DELETE FROM obs_nodes'), /só SELECT/);
-  await assert.rejects(q('nos onde inventado = 1'), /campo inválido/);
-  assert.match((await q('ajuda')).text!, /explorar/);
+  await assert.rejects(q('nodes where made_up = 1'), /campo inválido/);
+  await assert.rejects(q('frobnicate'), /comando desconhecido/);
+  assert.match((await q('help')).text!, /explore <nó>/);
+  assert.match((await q('help nodes')).text!, /order by/);
+  assert.match((await q('help fields')).text!, /knownby/);
+  const cols = await q('nodes where knows >= 9 order by name desc limit 1 cols name,knows');
+  assert.deepEqual(cols.table!.cols, ['name', 'knows']);
+  assert.equal(cols.table!.rows.length, 1);
+  assert.equal((await q('edges from sn7')).table!.rows.length, 9);
 
   // Saúde de um autor, como o "ler" do admin.
   const seed = randomBytes(32);
@@ -140,6 +147,13 @@ test('observador: vê a rede por amostragem, estima o tamanho, mede divulgação
   nodes[8].stop();
   assert.equal(await obs.checkAlive(nodes[8].net.self.key), false);
   assert.equal(obs.state().dead, 1);
+  const al = obs.alerts();
+  assert.ok(al.some((a) => a.level === 'critical' && a.node === 'sn9'), JSON.stringify(al));
+  assert.ok(obs.timeline(nodes[8].net.self.key).length >= 1);
+  assert.equal((await q('alerts')).table!.rows[0][0], 'critical');
+  assert.equal(obs.snapshot().kind, 'onyx-observer-snapshot');
+  assert.match((await q('forget dead')).text!, /sn9/);
+  assert.equal(obs.state().seen, 9);
 });
 
 test('observador: faixas de contagem e sintaxe das consultas', () => {
@@ -150,10 +164,10 @@ test('observador: faixas de contagem e sintaxe das consultas', () => {
   assert.equal(countBand(9999), '500+');
 
   assert.deepEqual(tokenize('nos onde nome = "sn 1" e rtt>20'), ['nos', 'onde', 'nome', '=', 'sn 1', 'e', 'rtt>20']);
-  const p = parseNos(['onde', 'rtt>2000', 'e', 'vivo', '=', 'sim', 'ordenar', 'rtt', 'desc', 'limite', '3']);
+  const p = parseNodes(['where', 'rtt>2000', 'and', 'alive', '=', 'yes', 'order', 'by', 'rtt', 'desc', 'limit', '3']);
   assert.deepEqual(p.where, [
     { f: 'rtt', op: '>', v: '2000' },
-    { f: 'vivo', op: '=', v: 'sim' },
+    { f: 'alive', op: '=', v: 'yes' },
   ]);
   assert.deepEqual(p.order, { f: 'rtt', desc: true });
   assert.equal(p.limit, 3);
@@ -161,6 +175,16 @@ test('observador: faixas de contagem e sintaxe das consultas', () => {
   assert.equal(matches(2500, '>', '2000'), true);
   assert.equal(matches(null, '>', '2000'), false);
   assert.equal(matches('Pi-Casa', '~', 'casa'), true);
-  assert.equal(matches('sim', '=', 'SIM'), true);
+  assert.equal(matches('yes', '=', 'YES'), true);
+  // Faixas comparam pelo começo: "20–99" >= 20; "<5" < 5.
+  assert.equal(matches('20–99', '>=', '20'), true);
+  assert.equal(matches('<5', '<', '5'), true);
+  assert.equal(matches('<5', '=', '<5'), true);
+
+  // Todo comando tem ajuda própria, e o guia geral cita todos.
+  for (const c of COMMANDS) {
+    assert.match(helpText(c.name), /Exemplos/);
+    assert.ok(helpText().includes(c.syntax), c.name);
+  }
   assert.equal(matches(null, '=', '-'), true);
 });
