@@ -125,6 +125,14 @@ export const COMMANDS: CommandSpec[] = [
     examples: ['explore oracle', 'explore new'],
   },
   {
+    name: 'add',
+    syntax: 'add <endereço .onion>',
+    network: true,
+    group: 'rede',
+    desc: 'Acrescenta um supernó pelo endereço, com o desafio assinado (só entra se a assinatura conferir). Serve para um supernó novo que ainda está em quarentena e que os outros ainda não passam adiante. Depois, "explore <nó>" mostra os vizinhos dele.',
+    examples: ['add j2ldogzxj4rlboopg5mujxsfsxwgsy3humlemozhda77clnzu76jsqid.onion'],
+  },
+  {
     name: 'status',
     syntax: 'status <nó> | status all',
     network: true,
@@ -541,6 +549,12 @@ conhece (${knows.length}):         ${knows.sort().join(', ') || '—'}
       }
       const r = await obs.explore(node().key);
       return { text: `${r.name}: ${r.neighbors.length} vizinho(s): ${r.neighbors.join(', ') || '—'}\nnovos para o observador: ${r.added.join(', ') || 'nenhum'}` };
+    }
+
+    case 'add': {
+      if (!arg) throw new Error('informe o endereço .onion');
+      const r = await obs.addByAddr(arg);
+      return { text: `${r.name}: ${r.isNew ? 'acrescentado' : 'já era conhecido; registro atualizado'} (assinatura conferida, ${r.rtt} ms)\nchave: ${r.key}\nPróximo passo: "explore ${r.key.slice(0, 8)}" para ver os vizinhos dele.` };
     }
 
     case 'status': {

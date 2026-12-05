@@ -411,7 +411,7 @@ function sortCol(k) { if (sortBy === k) sortDesc = !sortDesc; else { sortBy = k;
 
 // ---------------------------------------------------------------- consultas
 const hist = JSON.parse(localStorage.getItem('obs.hist') || '[]'); let hi = hist.length;
-const QUICK = ['help', 'nodes', 'alerts', 'nodes where alive = no', 'nodes order by rtt desc limit 5', 'nodes where avail < 90', 'edges', 'load', 'versions', 'status all', 'explore new', 'forget dead', 'sql SELECT name, alive, rtt FROM obs_nodes ORDER BY rtt DESC'];
+const QUICK = ['help', 'nodes', 'alerts', 'nodes where alive = no', 'nodes order by rtt desc limit 5', 'nodes where avail < 90', 'edges', 'load', 'versions', 'status all', 'explore new', 'add <onion>', 'forget dead', 'sql SELECT name, alive, rtt FROM obs_nodes ORDER BY rtt DESC'];
 el('quick').innerHTML = QUICK.map((x) => `<button onclick="el('qin').value=this.textContent;hint();el('qin').focus()">${esc(x)}</button>`).join('');
 function qkey(ev) {
   if (ev.key === 'Enter') q(el('qin').value);

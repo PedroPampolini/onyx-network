@@ -326,6 +326,27 @@ export class Observer {
   }
 
   /**
+   * Acrescentar pelo endereço: o mesmo desafio assinado do teste de vida, sem precisar que outro supernó o tenha
+   * passado adiante (ex.: supernó novo ainda em quarentena). Só entra no cache se a assinatura conferir.
+   */
+  async addByAddr(raw: string): Promise<{ name: string; key: string; isNew: boolean; rtt: number }> {
+    const addr = raw.trim().replace(/^(ws|http)s?:\/\//, '').replace(/\/.*$/, '').replace(/\.onion$/, '');
+    const nonce = b64(randomBytes(24));
+    const t0 = Date.now();
+    const r = await this.o.transport.call(addr, 'net.challenge', { nonce });
+    const rec = checkNodeRecord(r?.rec, this.o.allowDirect);
+    if (rec.addr !== addr) throw new Error(`o supernó diz morar em ${rec.addr}, não em ${addr}`);
+    if (!verifyEd25519(unb64(rec.key), challengeBytes(nonce, rec.addr), unb64(String(r.sig)))) throw new Error('assinatura do desafio não confere');
+    const rtt = Date.now() - t0;
+    const isNew = !this.o.db.prepare('SELECT 1 FROM obs_nodes WHERE key = ?').get(rec.key);
+    this.upsert(rec);
+    const now = this.now();
+    this.o.db.prepare('UPDATE obs_nodes SET alive = 1, last_check = ?, rtt = ? WHERE key = ?').run(now, rtt, rec.key);
+    this.o.db.prepare('INSERT INTO obs_checks (key, at, ok, rtt) VALUES (?, ?, 1, ?)').run(rec.key, now, rtt);
+    return { name: rec.name, key: rec.key, isNew, rtt };
+  }
+
+  /**
    * Explorar: pede ao supernó os vizinhos ativos dele (net.seeds, o mesmo que o app pede para entrar).
    * Até 31 vizinhos numa chamada; com mais que isso, completa com uma busca pelo próprio ID dele.
    */

@@ -154,6 +154,14 @@ test('observador: vê a rede por amostragem, estima o tamanho, mede divulgação
   assert.equal(obs.snapshot().kind, 'onyx-observer-snapshot');
   assert.match((await q('forget dead')).text!, /sn9/);
   assert.equal(obs.state().seen, 9);
+
+  // add: pelo endereço, com o desafio assinado (supernó que ninguém passou adiante ainda).
+  obs.forget([nodes[9].net.self.key]);
+  assert.equal(obs.state().seen, 8);
+  assert.match((await q(`add ${nodes[9].net.self.addr}`)).text!, /acrescentado/);
+  assert.equal(obs.nodes().find((n) => n.key === nodes[9].net.self.key)!.alive, true);
+  assert.match((await q(`add ${nodes[9].net.self.addr}`)).text!, /já era conhecido/);
+  await assert.rejects(q(`add ${nodes[8].net.self.addr}`)); // fora do ar
 });
 
 test('observador: faixas de contagem e sintaxe das consultas', () => {
