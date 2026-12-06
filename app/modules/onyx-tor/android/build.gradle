@@ -11,6 +11,8 @@ android {
   defaultConfig {
     versionCode 1
     versionName '0.1.0'
+    // Regras do R8 para o APK de release (Tor e libsignal usam JNI por nome) — ver consumer-rules.pro.
+    consumerProguardFiles 'consumer-rules.pro'
   }
 }
 
