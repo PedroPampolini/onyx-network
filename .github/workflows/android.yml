@@ -65,3 +65,49 @@ jobs:
         with:
           name: kotlin-test-report
           path: app/modules/onyx-tor/android/build/reports/tests/
+
+  release-r8:
+    # O APK da release passa pelo R8 (minify); os builds de desenvolvimento não. O R8 renomeava o campo
+    # TorService.torConfiguration, que o Tor nativo acha pelo nome via JNI, e o app fechava ao ligar o Tor (v0.2.0).
+    name: APK de release (R8) sem renomear o que o JNI usa
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Dependências do app
+        working-directory: app
+        run: npm ci
+      - name: Gerar o projeto Android (prebuild)
+        working-directory: app
+        run: CI=1 npx expo prebuild -p android --no-install
+      - name: Compilar (release, só arm64)
+        working-directory: app/android
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+      - name: Conferir o mapping do R8
+        working-directory: app/android/app/build/outputs/mapping/release
+        run: |
+          set -eu
+          # Nenhuma classe do Tor, do jtorctl ou da libsignal pode ter classe, campo ou método renomeado.
+          bad=$(awk '
+            /^[^ ]/ { split($0, a, " -> "); cls = a[1]; sub(/:$/, "", a[2]);
+                      watch = (cls ~ /^(org\.torproject\.jni|net\.freehaven\.tor\.control|org\.signal\.libsignal)\./);
+                      if (watch && cls != a[2]) print "classe: " $0; next }
+            watch && / -> / { line = $0; sub(/^ +/, "", line); split(line, b, " -> "); n = b[1];
+                      sub(/\(.*$/, "", n); sub(/^.* /, "", n); if (n !~ /\./ && n != b[2]) print cls ": " line }
+          ' mapping.txt | head -20)
+          if [ -n "$bad" ]; then echo "R8 renomeou nomes usados via JNI:"; echo "$bad"; exit 1; fi
+          echo "ok: nada do Tor/jtorctl/libsignal foi renomeado"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onyx-release-arm64-debugsigned
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
